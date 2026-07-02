@@ -109,7 +109,7 @@ export default function DienstPlanning() {
   const {
     staff, dienstWeekday, dienstWeekend, dienstCarry,
     setWeekdayDuty, clearWeekdayDuty,
-    setWeekendPair, clearWeekendPair, weekdayDutyCount, weekendDutyCount,
+    setWeekendPair, clearWeekendPair, clearWeekendDuty, weekdayDutyCount, weekendDutyCount,
     solverUrl, setSolverUrl,
   } = useApp();
   const [dragId, setDragId] = useState(null);
@@ -384,7 +384,7 @@ export default function DienstPlanning() {
                                   <span style={{ fontWeight:600, fontSize:13, color:c.ink }}>{nameById[a.staffId]}</span>
                                   <span style={{ display:"flex", alignItems:"center", gap:6 }}>
                                     <SourceTag kind="manual"/>
-                                    <button onClick={()=>clearWeekendPair(date)} style={{ lineHeight:0, color:c.ink }}>
+                                    <button onClick={()=>clearWeekendDuty(date)} style={{ lineHeight:0, color:c.ink }}>
                                       <X size={13}/>
                                     </button>
                                   </span>

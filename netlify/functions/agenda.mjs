@@ -67,5 +67,5 @@ export default async (req, context) => {
 };
 
 export const config = {
-  path: "/.netlify/functions/agenda/:slug",
+  path: "/agenda/:slug.ics",
 };

@@ -1,7 +1,7 @@
 # netlify.toml
 #
 # LET OP: als er al een netlify.toml in de projectroot staat (bijv. met
-# build-instellingen voor Vite), voeg dan alleen het [[redirects]]-blok
+# build-instellingen voor Vite), voeg dan alleen de "functions"-regel
 # hieronder toe aan dat bestaande bestand — overschrijf het niet.
 
 [build]
@@ -9,8 +9,5 @@
   publish = "dist"
   functions = "netlify/functions"
 
-# /agenda/rolendis.ics  ->  Netlify Function die live uit Firestore leest
-[[redirects]]
-  from = "/agenda/:slug.ics"
-  to   = "/.netlify/functions/agenda/:slug"
-  status = 200
+# Geen [[redirects]] nodig: agenda.mjs bindt zichzelf aan /agenda/:slug.ics
+# via `export const config = { path: ... }`.

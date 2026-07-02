@@ -65,7 +65,7 @@ const INITIAL_ACTIVITIES = [
    Leeg laten = inzetbaar op alle vrije (ongekoppelde) activiteiten. */
 const S = (id, name, role, group, activityIds=[]) => ({
   id, name, role, group, contractHours:36,
-  fixedOff:[], preferOff:[], activityIds, absences:[],
+  fixedOff:[], preferOff:[], biweeklyOff:[], activityIds, absences:[],
 });
 
 const INITIAL_STAFF = [
@@ -213,11 +213,11 @@ const SKILL_TO_ACT = {
 };
 function migrateStaff(list) {
   return (list || []).map(s => {
-    if (Array.isArray(s.activityIds)) return s;            // al nieuw model
+    if (Array.isArray(s.activityIds)) return { biweeklyOff:[], ...s };  // al nieuw model, vul evt. ontbrekend veld aan
     const activityIds = (s.skills || [])
       .map(k => SKILL_TO_ACT[k]).filter(Boolean);
     const { skills, ...rest } = s;
-    return { ...rest, activityIds };
+    return { biweeklyOff:[], ...rest, activityIds };
   });
 }
 function migrateActivities(list) {
@@ -340,7 +340,7 @@ export function AppProvider({ children }) {
   /* Staff CRUD */
   const addStaff    = ()   => setStaff(p => [...p, {
     id:uuid(), name:"", role:"assistent", group:GROUPS[0], contractHours:36,
-    fixedOff:[], preferOff:[], activityIds:[], absences:[],
+    fixedOff:[], preferOff:[], biweeklyOff:[], activityIds:[], absences:[],
   }]);
   const updateStaff = (u)  => setStaff(p => p.map(s => s.id===u.id ? u : s));
   const deleteStaff = (id) => {

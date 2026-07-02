@@ -68,6 +68,15 @@ function isoWeek(isoStr) {
   return 1 + Math.round((diff - 3 + ((firstThu.getDay()+6)%7))/7);
 }
 
+/* "Om de week vrij" — hard, alleen op even of oneven ISO-weken.
+   biweeklyOff: [{ day:"wo", parity:"even"|"oneven" }] */
+function isBiweeklyOff(staff, dateStr, wd) {
+  const rules = staff.biweeklyOff || [];
+  if (rules.length === 0) return false;
+  const parity = isoWeek(dateStr) % 2 === 0 ? "even" : "oneven";
+  return rules.some(r => r.day === wd && r.parity === parity);
+}
+
 /* ── inzetbaarheidscheck ──────────────────────────────────────── */
 /* Person-centric: iemand met een lege activityIds-lijst is vrij inzetbaar
    op alles. Heeft iemand WEL koppelingen, dan is elke andere activiteit
@@ -78,6 +87,7 @@ function checkEmployability(staff, dateStr, period, activity) {
   const wd = WD_MAP[new Date(dateStr+"T00:00:00").getDay()];
 
   if (staff.fixedOff?.includes(wd)) hard.push("Vaste vrije dag");
+  if (isBiweeklyOff(staff, dateStr, wd)) hard.push("Vrij deze week (om de week)");
   for (const a of staff.absences||[]) {
     if (dateStr >= a.from && dateStr <= a.to) {
       hard.push(a.type === "cursus" ? "Cursus" : "Vakantie");
@@ -237,10 +247,25 @@ export default function DagPlanning() {
           activityIds: s.activityIds  || [],
           fixedOff:    s.fixedOff     || [],
           preferOff:   s.preferOff    || [],
+          biweeklyOff: s.biweeklyOff  || [],
           absences:    s.absences     || [],
         }));
       /* regel 3: jaar-eerlijkheid — tel per arts hoeveel OK/PBK/Poli al
          gepland staat in HET HUIDIGE JAAR, en geef dat als startstand mee */
+      /* BUG-FIX: eerder werd de VOLLEDIGE requirements-set (alle maanden
+         t/m oktober, 80+ dagen) in één keer naar de solver gestuurd. Bij
+         zo'n groot CP-SAT-probleem werd de tijdslimiet (30s) overschreden en
+         leverde de solver een niet-optimale tussenoplossing, waarin zachte
+         regels zoals "OK ochtend+middag = 1 persoon" af en toe werden
+         losgelaten. Fix: alleen de zichtbare week meesturen — elke week
+         wordt dan apart en binnen de tijd optimaal opgelost. */
+      const weekDates = new Set(
+        Array.from({length:5}, (_,i) => addDays(weekStart, i))
+      );
+      const weekRequirements = Object.fromEntries(
+        Object.entries(requirements).filter(([date]) => weekDates.has(date))
+      );
+
       const yr = new Date().getFullYear();
       const artsActIds = new Set(Object.values(REQUIREMENT_ACT_MAP));
       const priorTotals = {};
@@ -257,7 +282,7 @@ export default function DagPlanning() {
       const resp = await fetch(
         solverUrl.trim().replace(/\/$/, "") + "/solve-dagplanning",
         { method:"POST", headers:{"Content-Type":"application/json"},
-          body: JSON.stringify({ requirements, doctors: eligibleDocs,
+          body: JSON.stringify({ requirements: weekRequirements, doctors: eligibleDocs,
                                  reqActMap: REQUIREMENT_ACT_MAP, priorTotals }) }
       );
       if (!resp.ok) throw new Error("HTTP " + resp.status);
@@ -326,15 +351,16 @@ export default function DagPlanning() {
   useEffect(() => {
     staff.forEach(s => {
       for (let dayIdx = 0; dayIdx < 5; dayIdx++) {
-        const wd = WD_MAP[new Date(addDays(weekStart, dayIdx) + "T00:00:00").getDay()];
-        const isFixed = s.fixedOff?.includes(wd);
+        const dateStr = addDays(weekStart, dayIdx);
+        const wd = WD_MAP[new Date(dateStr + "T00:00:00").getDay()];
+        const isFixed = s.fixedOff?.includes(wd) || isBiweeklyOff(s, dateStr, wd);
         PERIODS.forEach(period => {
           const k = `${weekStart}__${s.id}__${dayIdx}__${period}`;
           const existing = dagplanning[k];
           if (isFixed && !existing) {
             setDagAssign(k, { activityId: "VRIJ", source: "auto" });
           } else if (!isFixed && existing?.activityId === "VRIJ" && existing?.source === "auto") {
-            clearDagAssign(k); // vaste vrije dag is verwijderd → verouderde entry opruimen
+            clearDagAssign(k); // vaste/om-de-week vrije dag is verwijderd → verouderde entry opruimen
           }
         });
       }

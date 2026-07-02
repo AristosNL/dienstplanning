@@ -58,6 +58,62 @@ function DayPicker({ label, selected, onChange }) {
   );
 }
 
+/* Vrij op even/oneven ISO-weken — bv. "elke oneven week op woensdag vrij".
+   selected: [{ day:"wo", parity:"even"|"oneven" }] */
+function BiweeklyPicker({ label, selected, onChange }) {
+  const [day, setDay] = useState(DAYS[0]);
+  const [parity, setParity] = useState("even");
+
+  const add = () => {
+    if (selected.some(r => r.day===day && r.parity===parity)) return; // al aanwezig
+    onChange([...selected, { day, parity }]);
+  };
+  const remove = (idx) => onChange(selected.filter((_,i) => i!==idx));
+
+  return (
+    <div>
+      <p style={{ fontSize:12, fontWeight:600, color:C.sub, marginBottom:4 }}>{label}</p>
+      <div style={{ display:"flex", gap:6, alignItems:"center", flexWrap:"wrap", marginBottom:8 }}>
+        <select value={day} onChange={e=>setDay(e.target.value)}
+          style={{ fontSize:12, borderRadius:6, border:`1px solid ${C.line}`, padding:"5px 8px", color:C.ink }}>
+          {DAYS.map(d => <option key={d} value={d}>{d}</option>)}
+        </select>
+        <div style={{ display:"flex", borderRadius:6, overflow:"hidden", border:`1px solid ${C.line}` }}>
+          {[["even","Even weken"],["oneven","Oneven weken"]].map(([v,lbl]) => (
+            <button key={v} onClick={()=>setParity(v)}
+              style={{ fontSize:11.5, fontWeight:600, padding:"5px 10px", cursor:"pointer", border:"none",
+                background: parity===v ? C.brand : "#fff", color: parity===v ? "#fff" : C.sub }}>
+              {lbl}
+            </button>
+          ))}
+        </div>
+        <button onClick={add}
+          style={{ fontSize:12, fontWeight:600, borderRadius:6, padding:"5px 10px", cursor:"pointer",
+                   background:C.panel, color:C.brand, border:`1px solid ${C.line}` }}>
+          + Toevoegen
+        </button>
+      </div>
+      {selected.length > 0 && (
+        <div style={{ display:"flex", gap:6, flexWrap:"wrap" }}>
+          {selected.map((r, i) => (
+            <span key={i} style={{ display:"inline-flex", alignItems:"center", gap:5,
+                                   fontSize:11.5, fontWeight:600, borderRadius:6, padding:"3px 8px",
+                                   background:C.brandLt, color:C.brand, border:`1px solid ${C.brandBd}` }}>
+              {r.day} · {r.parity === "even" ? "even" : "oneven"}
+              <button onClick={()=>remove(i)} style={{ lineHeight:0, color:C.brand, background:"transparent", border:"none", cursor:"pointer" }}>
+                <X size={11}/>
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      {selected.length === 0 && (
+        <p style={{ fontSize:11.5, color:C.mute, margin:0 }}>Geen — elke week hetzelfde patroon.</p>
+      )}
+    </div>
+  );
+}
+
 function ActivityPicker({ selected, onChange, activities }) {
   const cats = [...new Set(activities.map(a => a.cat))];
   return (
@@ -246,6 +302,10 @@ function StaffCard({ person, activities, onSave, onRequestDelete }) {
                   label="Voorkeur vrij — zacht, indien mogelijk vrijhouden"
                   selected={draft.preferOff}
                   onChange={v=>upd("preferOff",v)}/>
+                <BiweeklyPicker
+                  label="Om de week vrij — hard, alleen op even of oneven ISO-weken"
+                  selected={draft.biweeklyOff || []}
+                  onChange={v=>upd("biweeklyOff",v)}/>
               </div>
             </section>
 
