@@ -123,7 +123,7 @@ export default function DienstPlanning() {
   );
 
   /* inzetbare artsen op basis van koppeling aan de dienst-activiteit */
-  const weekdayDocs = staff.filter(s => s.activityIds?.includes(ACT_WEEKDAY));
+  const weekdayDocs = staff.filter(s => s.activityIds?.includes(ACT_WEEKDAY) && s.group !== "Dienst-artsen");
   const weekendDocs = staff.filter(s => s.activityIds?.includes(ACT_WEEKEND));
   const nameById = Object.fromEntries(staff.map(s => [s.id, s.name]));
 

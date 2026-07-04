@@ -13,8 +13,9 @@
 import { useState } from "react";
 import {
   ChevronLeft, ChevronRight, User, Layers, Sun, Sunset, Stethoscope,
+  FileImage, FileText,
 } from "lucide-react";
-import { useApp, ACTIVITY_COLORS, GROUPS } from "./AppContext";
+import { useApp, ACTIVITY_COLORS, activityColor, GROUPS } from "./AppContext";
 import C from "./tokens";
 
 const VERSION = "v1";
@@ -45,14 +46,111 @@ export default function Dashboard() {
   const actById = Object.fromEntries(activities.map(a => [a.id, a]));
   const get = (sid, dayIdx, period) => dagplanning[`${weekKey}__${sid}__${dayIdx}__${period}`];
 
+  /* Bouwt een zelfstandige, print-vriendelijke HTML-tabel van de hele
+     week-dagplanning (alle medewerkers × 5 dagen × 2 dagdelen). */
+  const buildPrintHTML = () => {
+    const grouped = GROUPS
+      .filter(g => g !== "Dienst-artsen")
+      .map(g => ({ group:g, members: staff.filter(s => s.group === g) }))
+      .filter(g => g.members.length > 0);
+
+    const cell = (sid, dayIdx, period) => {
+      const a = get(sid, dayIdx, period);
+      if (!a?.activityId) return "";
+      if (a.activityId === "VRIJ") return `<span style="color:#15803d;font-weight:600">vrij</span>`;
+      if (a.activityId === "X") return "";
+      const act = actById[a.activityId];
+      const col = activityColor(act);
+      const label = act?.code || act?.label || "?";
+      return `<span style="background:${col.bg};color:${col.ink};border:1px solid ${col.border};border-radius:4px;padding:1px 6px;font-weight:600;font-size:11px">${label}</span>`;
+    };
+
+    const weekNo = (() => { const d=new Date(weekStart+"T00:00:00");const t=new Date(d);t.setDate(t.getDate()+3-((d.getDay()+6)%7));const f=new Date(t.getFullYear(),0,4);return 1+Math.round(((t-f)/864e5-3+((f.getDay()+6)%7))/7); })();
+
+    let rows = "";
+    for (const { group, members } of grouped) {
+      rows += `<tr><td colspan="11" style="background:#f3e8f8;color:#6c2a7d;font-weight:700;font-size:11px;padding:4px 8px;text-transform:uppercase;letter-spacing:.4px">${group}</td></tr>`;
+      for (const s of members) {
+        let tds = `<td style="font-weight:600;padding:5px 8px;border:1px solid #e8e0ed;white-space:nowrap">${s.name}</td>`;
+        for (let d=0; d<5; d++) for (const [pid] of PERIODS)
+          tds += `<td style="text-align:center;padding:4px;border:1px solid #e8e0ed">${cell(s.id,d,pid)}</td>`;
+        rows += `<tr>${tds}</tr>`;
+      }
+    }
+
+    const dayHdr = DAYS.map((day,i) =>
+      `<th colspan="2" style="border:1px solid #e8e0ed;padding:5px;background:#faf7fb">${day}<br><span style="font-weight:400;color:#9287a0;font-size:10px">${fmtShort(addDays(weekStart,i))}</span></th>`
+    ).join("");
+    const perHdr = DAYS.map(()=>`<th style="border:1px solid #e8e0ed;padding:3px;background:#faf7fb;font-size:10px;color:#9287a0">Mo</th><th style="border:1px solid #e8e0ed;padding:3px;background:#faf7fb;font-size:10px;color:#9287a0">Mi</th>`).join("");
+
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Dagplanning week ${weekNo}</title>
+      <style>*{box-sizing:border-box}body{font-family:ui-sans-serif,system-ui,sans-serif;margin:0;padding:20px;color:#1a1017}
+      h1{font-size:16px;margin:0 0 2px}p{font-size:12px;color:#9287a0;margin:0 0 14px}
+      table{border-collapse:collapse;width:100%}
+      @media print{@page{size:landscape;margin:10mm}body{padding:0}}</style></head>
+      <body><h1>Dagplanning — week ${weekNo}</h1><p>${fmtNL(weekStart)} t/m ${fmtNL(addDays(weekStart,4))}</p>
+      <table><thead>
+        <tr><th rowspan="2" style="border:1px solid #e8e0ed;padding:5px;background:#faf7fb;text-align:left">Medewerker</th>${dayHdr}</tr>
+        <tr>${perHdr}</tr>
+      </thead><tbody>${rows}</tbody></table>
+      <p style="margin-top:12px;font-size:10px;color:#c0b5c8">Gegenereerd via AfdelingsPlan · SKB Winterswijk</p>
+      </body></html>`;
+  };
+
+  const exportPDF = () => {
+    const w = window.open("", "_blank");
+    if (!w) return;
+    w.document.write(buildPrintHTML());
+    w.document.close();
+    w.onload = () => { w.focus(); w.print(); };
+  };
+
+  const exportJPEG = async () => {
+    // html2canvas dynamisch laden (houdt de bundle schoon)
+    if (!window.html2canvas) {
+      await new Promise((res, rej) => {
+        const s = document.createElement("script");
+        s.src = "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
+        s.onload = res; s.onerror = rej; document.head.appendChild(s);
+      });
+    }
+    const holder = document.createElement("div");
+    holder.style.cssText = "position:fixed;left:-9999px;top:0;width:1100px;background:#fff";
+    holder.innerHTML = buildPrintHTML().replace(/<!doctype[\s\S]*?<body>/i,"").replace("</body></html>","");
+    document.body.appendChild(holder);
+    const canvas = await window.html2canvas(holder, { scale:2, backgroundColor:"#fff" });
+    document.body.removeChild(holder);
+    const weekNo = fmtNL(weekStart);
+    const link = document.createElement("a");
+    link.download = `dagplanning_${weekStart}.jpg`;
+    link.href = canvas.toDataURL("image/jpeg", 0.92);
+    link.click();
+  };
+
   return (
     <div style={{ background:C.panel, minHeight:"100%", fontFamily:"ui-sans-serif, system-ui, sans-serif" }}>
       {/* header */}
-      <div style={{ padding:"14px 22px 0" }}>
-        <h1 style={{ fontWeight:700, fontSize:17, letterSpacing:-0.2, margin:0, color:C.ink }}>Dashboard</h1>
-        <p style={{ color:C.mute, fontSize:12.5, marginTop:2, marginBottom:0 }}>
-          Wie werkt waar — per medewerker of per activiteit
-        </p>
+      <div style={{ padding:"14px 22px 0", display:"flex", alignItems:"flex-start", justifyContent:"space-between", gap:12 }}>
+        <div>
+          <h1 style={{ fontWeight:700, fontSize:17, letterSpacing:-0.2, margin:0, color:C.ink }}>Dashboard</h1>
+          <p style={{ color:C.mute, fontSize:12.5, marginTop:2, marginBottom:0 }}>
+            Wie werkt waar — per medewerker of per activiteit
+          </p>
+        </div>
+        <div style={{ display:"flex", gap:8, flexShrink:0 }}>
+          <button onClick={exportJPEG}
+            style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:7,
+                     padding:"7px 12px", fontSize:12.5, fontWeight:600, cursor:"pointer",
+                     background:"#fff", color:C.sub, border:`1px solid ${C.line}` }}>
+            <FileImage size={14}/> JPEG
+          </button>
+          <button onClick={exportPDF}
+            style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:7,
+                     padding:"7px 12px", fontSize:12.5, fontWeight:600, cursor:"pointer",
+                     background:C.brand, color:"#fff", border:"none" }}>
+            <FileText size={14}/> PDF / print
+          </button>
+        </div>
       </div>
 
       <div style={{ padding:20 }}>
@@ -99,7 +197,7 @@ export default function Dashboard() {
         ) : (
           <div style={{ marginBottom:14, display:"flex", flexWrap:"wrap", gap:6 }}>
             {activities.map(a => {
-              const col = ACTIVITY_COLORS[a.colorIdx ?? 0];
+              const col = activityColor(a);
               const on = selAct===a.id;
               return (
                 <button key={a.id} onClick={()=>setSelAct(a.id)}
@@ -163,7 +261,7 @@ function StaffCell({ asg, actById }) {
   }
   const a = actById[asg.activityId];
   if (!a) return <Empty/>;
-  const col = ACTIVITY_COLORS[a.colorIdx ?? 0];
+  const col = activityColor(a);
   return (
     <Pill bg={col.bg} ink={col.ink} border={col.border}>
       <strong>{a.code}</strong>

@@ -19,7 +19,7 @@ import {
   AlertTriangle, X, Plus, Trash2, StickyNote, Sun, Sunset,
   Loader2, CheckCircle2, AlertCircle,
 } from "lucide-react";
-import { useApp, ACTIVITY_COLORS, GROUPS, REQUIREMENT_ACT_MAP } from "./AppContext";
+import { useApp, ACTIVITY_COLORS, activityColor, GROUPS, REQUIREMENT_ACT_MAP } from "./AppContext";
 import C from "./tokens";
 
 const VERSION = "v1";
@@ -142,7 +142,7 @@ function Cell({ assignment, conflict, soft, activity, onDrop, onClear }) {
       const st = assignment.activityId === "VRIJ" ? STATUS.VRIJ : STATUS.X;
       bg = st.bg; ink = st.ink; border = st.border; content = st.code;
     } else if (activity) {
-      const col = ACTIVITY_COLORS[activity.colorIdx ?? 0];
+      const col = activityColor(activity);
       bg = col.bg; ink = col.ink; border = col.border; content = activity.code || "?";
     }
   }
@@ -262,9 +262,10 @@ export default function DagPlanning() {
       const weekDates = new Set(
         Array.from({length:5}, (_,i) => addDays(weekStart, i))
       );
-      const weekRequirements = Object.fromEntries(
-        Object.entries(requirements).filter(([date]) => weekDates.has(date))
-      );
+      const weekRequirements = {};
+      for (const date of weekDates) {
+        weekRequirements[date] = requirements[date] || { AM: [], PM: [] };
+      }
 
       const yr = new Date().getFullYear();
       const artsActIds = new Set(Object.values(REQUIREMENT_ACT_MAP));
@@ -377,8 +378,10 @@ export default function DagPlanning() {
     setDrag(null);
   };
 
-  /* groepen met hun medewerkers, in vaste volgorde */
+  /* groepen met hun medewerkers, in vaste volgorde — Dienst-artsen komen
+     alleen in Weekenddienst voor, nooit in de dagplanning */
   const grouped = GROUPS
+    .filter(g => g !== "Dienst-artsen")
     .map(g => ({ group:g, members: staff.filter(s => s.group === g) }))
     .filter(g => g.members.length > 0);
   // medewerkers zonder (bekende) groep onderaan
@@ -467,7 +470,7 @@ export default function DagPlanning() {
             <span style={{ fontSize:10, fontWeight:700, color:C.mute, letterSpacing:.4,
                            marginRight:4 }}>PALET</span>
             {dagActs.map(a => {
-              const col = ACTIVITY_COLORS[a.colorIdx ?? 0];
+              const col = activityColor(a);
               return (
                 <PaletteChip key={a.id} label={a.code || a.label} bg={col.bg} ink={col.ink} border={col.border}
                   onDragStart={() => setDrag({ type:"activity", id:a.id })}/>

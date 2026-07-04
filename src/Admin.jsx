@@ -13,7 +13,7 @@ import {
   CalendarClock, Sun, Sunset, Users, Upload, FileText, AlertCircle, CheckCircle2,
   CalendarDays, Copy, Loader2, Search,
 } from "lucide-react";
-import { useApp, ACTIVITY_COLORS } from "./AppContext";
+import { useApp, ACTIVITY_COLORS, activityColor } from "./AppContext";
 import ConfirmDialog from "./ConfirmDialog";
 import C from "./tokens";
 
@@ -37,17 +37,36 @@ const emptyActivity = (colorIdx) => ({
   periods:["AM","PM"], colorIdx, fromImport:false, demand:1,
 });
 
-function ColorPicker({ value, onChange }) {
+function ColorPicker({ activity, onChange }) {
+  const cur = activityColor(activity);
+  const paletActive = !activity.color; // palet actief zolang er geen vrije kleur is
   return (
-    <div style={{ display:"flex", gap:5, flexWrap:"wrap" }}>
-      {ACTIVITY_COLORS.map((c, i) => (
-        <button key={i} onClick={() => onChange(i)} title={`Kleur ${i+1}`}
-          style={{
-            width:22, height:22, borderRadius:5, cursor:"pointer",
-            background:c.bg, border:`2px solid ${value===i ? c.ink : c.border}`,
-            outline: value===i ? `2px solid ${c.ink}` : "none", outlineOffset:1,
-          }}/>
-      ))}
+    <div style={{ display:"flex", gap:5, flexWrap:"wrap", alignItems:"center" }}>
+      {ACTIVITY_COLORS.map((c, i) => {
+        const on = paletActive && (activity.colorIdx ?? 0) === i;
+        return (
+          <button key={i} onClick={() => onChange({ colorIdx:i, color:null })} title={`Kleur ${i+1}`}
+            style={{
+              width:22, height:22, borderRadius:5, cursor:"pointer",
+              background:c.bg, border:`2px solid ${on ? c.ink : c.border}`,
+              outline: on ? `2px solid ${c.ink}` : "none", outlineOffset:1,
+            }}/>
+        );
+      })}
+      {/* vrije kleurkiezer */}
+      <label title="Eigen kleur kiezen"
+        style={{ display:"inline-flex", alignItems:"center", gap:6, marginLeft:4,
+                 padding:"2px 8px 2px 4px", borderRadius:6, cursor:"pointer",
+                 border:`2px solid ${activity.color ? cur.ink : "#e2e8f0"}`,
+                 background: activity.color ? cur.bg : "#fff" }}>
+        <input type="color" value={activity.color || cur.bg}
+          onChange={e => onChange({ color:e.target.value })}
+          style={{ width:22, height:22, border:"none", borderRadius:4, padding:0,
+                   background:"none", cursor:"pointer" }}/>
+        <span style={{ fontSize:11, fontWeight:600, color: activity.color ? cur.ink : "#64748b" }}>
+          Eigen
+        </span>
+      </label>
     </div>
   );
 }
@@ -83,7 +102,7 @@ function ActivityCard({ activity, linkedStaff, onSave, onDelete }) {
   const save   = () => { onSave(draft); setDirty(false); setOpen(false); };
   const cancel = () => { setDraft(activity); setDirty(false); setOpen(false); };
 
-  const col      = ACTIVITY_COLORS[draft.colorIdx ?? 0];
+  const col      = activityColor(draft);
   const isDienst = draft.kind === "dienst";
 
   return (
@@ -173,7 +192,8 @@ function ActivityCard({ activity, linkedStaff, onSave, onDelete }) {
                 <PeriodPicker value={draft.periods||["AM","PM"]} onChange={v=>upd("periods",v)}/>
               </FormField>
               <FormField label="Kleur">
-                <ColorPicker value={draft.colorIdx??0} onChange={v=>upd("colorIdx",v)}/>
+                <ColorPicker activity={draft}
+                  onChange={patch => { setDraft(d => ({...d, ...patch})); setDirty(true); }}/>
               </FormField>
               <FormField label="Importeerbaar via Excel">
                 <label style={{ display:"flex", alignItems:"center", gap:8, cursor:"pointer" }}>
@@ -669,6 +689,61 @@ export default function Admin() {
             </table>
           </div>
         </Section>
+
+        {/* SOLVER — BUSINESS RULES OVERZICHT (informatief, geen interactie) */}
+        <div style={{ borderRadius:12, background:C.white, border:`1px solid ${C.line}`, overflow:"hidden" }}>
+          <div style={{ padding:"13px 18px", borderBottom:`1px solid ${C.line}` }}>
+            <h2 style={{ fontWeight:700, fontSize:15, color:C.ink, margin:0 }}>Solver — rekenregels</h2>
+            <p style={{ fontSize:11.5, color:C.mute, margin:"3px 0 0" }}>
+              Hoe de CP-SAT-solver knopen doorhakt. Puur ter info, niets hieronder is aanpasbaar.
+            </p>
+          </div>
+          <div style={{ padding:"14px 18px" }}>
+            <p style={{ fontSize:12, fontWeight:700, color:C.sub, margin:"0 0 6px" }}>Hard — altijd waar</p>
+            <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12.5, marginBottom:16 }}>
+              <tbody>
+                {[
+                  ["Vaste vrije dag / om-de-week vrij", "Nooit ingepland, ongeacht dekking."],
+                  ["Afwezigheid (vakantie/scholing)", "Nooit ingepland tijdens de periode."],
+                  ["Activiteit-koppeling", "Iemand met specifieke koppelingen mag alleen die activiteiten doen."],
+                  ["Bij tekort: PBK eerst terug, dan OK", "Poli wordt nooit teruggegeven — dat is de restcapaciteit."],
+                ].map(([r,d]) => (
+                  <tr key={r} style={{ borderTop:`1px solid ${C.line}` }}>
+                    <td style={{ padding:"6px 10px 6px 0", fontWeight:600, color:C.ink, width:"38%" }}>{r}</td>
+                    <td style={{ padding:"6px 0", color:C.sub }}>{d}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <p style={{ fontSize:12, fontWeight:700, color:C.sub, margin:"0 0 6px" }}>Zacht — gewogen, hoger wint bij conflict</p>
+            <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12.5 }}>
+              <thead>
+                <tr style={{ borderBottom:`1px solid ${C.line}` }}>
+                  <th style={{ textAlign:"left", padding:"4px 10px 6px 0", color:C.mute, fontWeight:600 }}>Regel</th>
+                  <th style={{ textAlign:"left", padding:"4px 0 6px", color:C.mute, fontWeight:600 }}>Betekenis</th>
+                  <th style={{ textAlign:"right", padding:"4px 0 6px", color:C.mute, fontWeight:600 }}>Gewicht</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[
+                  ["Dekking (partial coverage)", "Straf per onvervulde vereiste — domineert alles.", "1000 / slot"],
+                  ["OK ochtend+middag → 1 persoon", "Boven fairness, dwingt de koppeling af.", "15"],
+                  ["Eerlijke verdeling (fairness)", "Spreiding van totale belasting over het jaar, incl. carry-in.", "10"],
+                  ["Geen 2× Poli op één dag", "Wijkt voor fairness en de OK-regel als het niet anders kan.", "4"],
+                  ["Voorkeur-vrij", "Zachte wens, licht gewicht.", "1"],
+                  ["Continuïteit (weekdienst)", "Zelfde persoon meerdere dagen — uitgeschakeld voor dagplanning.", "0"],
+                ].map(([r,d,w]) => (
+                  <tr key={r} style={{ borderTop:`1px solid ${C.line}` }}>
+                    <td style={{ padding:"6px 10px 6px 0", fontWeight:600, color:C.ink }}>{r}</td>
+                    <td style={{ padding:"6px 10px 6px 0", color:C.sub }}>{d}</td>
+                    <td style={{ padding:"6px 0", color:C.ink, fontWeight:700, textAlign:"right" }}>{w}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       <ConfirmDialog

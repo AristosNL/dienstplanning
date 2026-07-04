@@ -36,8 +36,26 @@ export const ACTIVITY_COLORS = [
   { bg:"#f1f5f9", ink:"#334155", border:"#cbd5e1" },
 ];
 
+/* Zet een hex-achtergrondkleur om naar een leesbaar {bg,ink,border}-drietal.
+   Donkerdere tekst + iets donkerder border, afgeleid van de gekozen bg. */
+export function shadesFromHex(hex) {
+  const h = hex.replace("#","");
+  const r = parseInt(h.slice(0,2),16), g = parseInt(h.slice(2,4),16), b = parseInt(h.slice(4,6),16);
+  const mix = (c, t, f) => Math.round(c*(1-f) + t*f);
+  const border = `#${[mix(r,0,.18),mix(g,0,.18),mix(b,0,.18)].map(x=>x.toString(16).padStart(2,"0")).join("")}`;
+  const ink    = `#${[mix(r,0,.55),mix(g,0,.55),mix(b,0,.55)].map(x=>x.toString(16).padStart(2,"0")).join("")}`;
+  return { bg:hex, ink, border };
+}
+
+/* Centrale kleur-resolver: vrije `color` (hex) wint, anders `colorIdx` uit het
+   vaste palet, anders palet[0]. Overal gebruiken i.p.v. ACTIVITY_COLORS[idx]. */
+export function activityColor(a) {
+  if (a?.color) return shadesFromHex(a.color);
+  return ACTIVITY_COLORS[a?.colorIdx ?? 0] || ACTIVITY_COLORS[0];
+}
+
 /* -- Groepen (volgorde = weergavevolgorde op Y-as, conform rooster) -- */
-export const GROUPS = ["Secretariaat", "Assistenten", "Ondersteuning", "Artsen"];
+export const GROUPS = ["Secretariaat", "Assistenten", "Ondersteuning", "Artsen", "Dienst-artsen"];
 
 /* -- Activiteiten ---------------------------------------------- */
 /* kind:"dag"    -> planbaar blok in de dagplanning (verschijnt in palet)
