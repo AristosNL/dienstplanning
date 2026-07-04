@@ -17,7 +17,7 @@ import { useState, useEffect, Fragment } from "react";
 import {
   CalendarDays, ChevronLeft, ChevronRight, Bot, Hand, Upload,
   AlertTriangle, X, Plus, Trash2, StickyNote, Sun, Sunset,
-  Loader2, CheckCircle2, AlertCircle,
+  Loader2, CheckCircle2, AlertCircle, ChevronDown,
 } from "lucide-react";
 import { useApp, ACTIVITY_COLORS, activityColor, GROUPS, REQUIREMENT_ACT_MAP } from "./AppContext";
 import C from "./tokens";
@@ -234,6 +234,8 @@ export default function DagPlanning() {
   const { staff, activities, dagplanning, setDagAssign, clearDagAssign,
           requirements, solverUrl, poliReqs, setReturnedReqs, setPoliReqs } = useApp();
   const [weekStart, setWeekStart] = useState(mondayOf(iso(new Date())));
+  const [collapsed, setCollapsed] = useState({});
+  const toggleGroup = (g) => setCollapsed(p => ({ ...p, [g]: !p[g] }));
   const [drag,      setDrag]      = useState(null);
   const [solveStatus, setSolveStatus] = useState(null); // null|"busy"|"ok"|"err"
   const [solveMsg,    setSolveMsg]    = useState("");
@@ -545,16 +547,23 @@ export default function DagPlanning() {
             <tbody>
               {grouped.map(({ group, members }) => (
                 <Fragment key={"g_"+group}>
-                  {/* groepskop */}
+                  {/* groepskop — klikbaar om in/uit te klappen */}
                   <tr>
                     <td colSpan={1+colCount}
+                      onClick={() => toggleGroup(group)}
                       style={{ background:C.brandLt, color:C.brand, fontWeight:700, fontSize:11.5,
                                letterSpacing:.5, padding:"5px 12px", textTransform:"uppercase",
-                               position:"sticky", left:0 }}>
-                      {group}
+                               position:"sticky", left:0, cursor:"pointer", userSelect:"none" }}>
+                      <span style={{ display:"inline-flex", alignItems:"center", gap:5 }}>
+                        <ChevronDown size={13} style={{
+                          transform: collapsed[group] ? "rotate(-90deg)" : "none",
+                          transition:"transform .15s" }}/>
+                        {group}
+                        <span style={{ fontWeight:500, opacity:.6 }}>({members.length})</span>
+                      </span>
                     </td>
                   </tr>
-                  {members.map((s, ri) => (
+                  {!collapsed[group] && members.map((s, ri) => (
                     <tr key={s.id} style={{ background: ri % 2 ? "#faf8fb" : "transparent" }}>
                       <td style={{ ...stickyName, padding:"5px 12px", fontSize:13, fontWeight:600,
                                    color:C.ink, borderTop:`1px solid ${C.lineLt}`,
