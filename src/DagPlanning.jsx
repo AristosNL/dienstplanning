@@ -156,10 +156,13 @@ function Cell({ assignment, conflict, soft, activity, onDrop, onClear }) {
       title={conflict ? `Conflict: ${conflict}` : soft ? `Let op: ${soft}` : (activity?.label || "")}
       style={{
         position:"relative", height:"100%", width:"100%",
-        borderRadius:5, background:bg,
+        borderRadius:7, background:bg,
         border: conflict ? `2px solid ${C.err}` : dashed ? `1.5px dashed ${C.line}` : `1px solid ${border}`,
         display:"flex", alignItems:"center", justifyContent:"center", gap:3,
         fontSize:11.5, fontWeight:700, color:ink, cursor:"default",
+        boxShadow: hover && !dashed ? "0 2px 6px -1px rgba(45,19,51,.18)" : "none",
+        transform: hover && !dashed ? "translateY(-1px)" : "none",
+        transition: "box-shadow .12s, transform .12s",
       }}>
       {content}
       {conflict && <AlertTriangle size={10} color={C.err} style={{ position:"absolute", top:1, left:2 }} />}
@@ -496,7 +499,7 @@ export default function DagPlanning() {
                 </th>
                 {DAYS.map((d,i) => (
                   <th key={d} colSpan={2} style={{ ...thBase, textAlign:"center", padding:"4px 4px",
-                                                   borderLeft:`2px solid ${C.line}` }}>
+                                                   borderLeft:`2.5px solid ${C.line}` }}>
                     <div style={{ fontWeight:700, fontSize:12.5, color:C.ink }}>{d}</div>
                     <div style={{ fontSize:10.5, color:C.mute }}>{fmtShort(dateOf(i))}</div>
                   </th>
@@ -512,7 +515,7 @@ export default function DagPlanning() {
                   return (
                     <th key={d+p} style={{ ...thBase, padding:"2px 4px", fontSize:10, color:C.sub,
                                            verticalAlign:"top",
-                                           borderLeft: p==="AM" ? `2px solid ${C.line}` : "none" }}>
+                                           borderLeft: p==="AM" ? `2.5px solid ${C.line}` : "none" }}>
                       <span style={{ display:"inline-flex", alignItems:"center", gap:2 }}>
                         {p==="AM" ? <Sun size={10}/> : <Sunset size={10}/>}{PER_LBL[p]}
                       </span>
@@ -551,10 +554,11 @@ export default function DagPlanning() {
                       {group}
                     </td>
                   </tr>
-                  {members.map(s => (
-                    <tr key={s.id}>
-                      <td style={{ ...stickyName, padding:"4px 12px", fontSize:13, fontWeight:600,
-                                   color:C.ink, borderTop:`1px solid ${C.line}` }}>
+                  {members.map((s, ri) => (
+                    <tr key={s.id} style={{ background: ri % 2 ? "#faf8fb" : "transparent" }}>
+                      <td style={{ ...stickyName, padding:"5px 12px", fontSize:13, fontWeight:600,
+                                   color:C.ink, borderTop:`1px solid ${C.lineLt}`,
+                                   background: ri % 2 ? "#faf8fb" : C.white }}>
                         {s.name || <span style={{color:C.mute}}>—</span>}
                       </td>
                       {DAYS.map((d,dayIdx) => PERIODS.map(period => {
@@ -569,9 +573,9 @@ export default function DagPlanning() {
                         }
                         return (
                           <td key={k} style={{
-                            padding:"2px 1px", height:34,
-                            borderLeft: period==="AM" ? `2px solid ${C.line}` : "none",
-                            borderTop:`1px solid ${C.line}`,
+                            padding:"3px 2px", height:41,
+                            borderLeft: period==="AM" ? `2.5px solid ${C.line}` : "none",
+                            borderTop:`1px solid ${C.lineLt}`,
                           }}>
                             <Cell
                               assignment={asg}

@@ -28,6 +28,7 @@ const T = {
 
   /* ── Randen ────────────────────────────────────────────────── */
   line:  "#e8e0ed",   // standaard border
+  lineLt:"#f0ebf3",   // lichte rij-scheiding
   line2: "#d4c9d9",   // iets zwaarder
 
   /* ── Semantisch / status ───────────────────────────────────── */
