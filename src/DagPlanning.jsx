@@ -272,6 +272,19 @@ export default function DagPlanning() {
         weekRequirements[date] = requirements[date] || { AM: [], PM: [] };
       }
 
+      /* Punt 1: een VRIJ-cel telt als harde onbeschikbaarheid, ongeacht of
+         hij handmatig of automatisch is gezet. Verzamel per arts de
+         {date, period}-combinaties met VRIJ en stuur die als manualOff mee. */
+      const manualOff = {};
+      for (const [key, val] of Object.entries(dagplanning)) {
+        if (val?.activityId !== "VRIJ") continue;
+        const [wkMon, sid, dayIdxStr, period] = key.split("__");
+        if (wkMon !== weekStart) continue;
+        const date = addDays(wkMon, parseInt(dayIdxStr));
+        (manualOff[sid] ||= []).push({ date, period });
+      }
+      for (const d of eligibleDocs) d.manualOff = manualOff[d.id] || [];
+
       const yr = new Date().getFullYear();
       const artsActIds = new Set(Object.values(REQUIREMENT_ACT_MAP));
       const priorTotals = {};

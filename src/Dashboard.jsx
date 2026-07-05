@@ -12,6 +12,9 @@
 
 import { useState } from "react";
 import {
+  BarChart, Bar, XAxis, YAxis, ReferenceLine, LabelList, Cell, ResponsiveContainer,
+} from "recharts";
+import {
   ChevronLeft, ChevronRight, User, Layers, Sun, Sunset, Stethoscope,
   FileImage, FileText,
 } from "lucide-react";
@@ -126,6 +129,27 @@ export default function Dashboard() {
     link.href = canvas.toDataURL("image/jpeg", 0.92);
     link.click();
   };
+
+  /* Fairness OK/PBK — tel per arts alle OK- resp. PBK-dagdelen over het
+     huidige jaar uit de dagplanning. Sleutel = weekMaandag__staffId__dayIdx__period. */
+  const artsen = staff.filter(s => s.group === "Artsen" || s.group === "Dienst-artsen");
+  const artColor = (i) => ACTIVITY_COLORS[i % ACTIVITY_COLORS.length];
+  const colorById = Object.fromEntries(artsen.map((s,i) => [s.id, artColor(i)]));
+  const yrStr = String(new Date().getFullYear());
+
+  const countByAct = (actId) => {
+    const c = Object.fromEntries(artsen.map(s => [s.id, 0]));
+    for (const [key, val] of Object.entries(dagplanning)) {
+      if (val?.activityId !== actId) continue;
+      const [wkMon, sid, dayIdxStr] = key.split("__");
+      if (!(sid in c)) continue;
+      if (!addDays(wkMon, parseInt(dayIdxStr)).startsWith(yrStr)) continue;
+      c[sid]++;
+    }
+    return artsen.map(s => ({ id:s.id, name:s.name, total:c[s.id] }));
+  };
+  const okData  = countByAct("act_ok");
+  const pbkData = countByAct("act_pbk");
 
   return (
     <div style={{ background:C.panel, minHeight:"100%", fontFamily:"ui-sans-serif, system-ui, sans-serif" }}>
@@ -247,7 +271,50 @@ export default function Dashboard() {
             </div>
           ))}
         </div>
+
+        {/* fairness OK / PBK — beide apart, per arts over het huidige jaar */}
+        {artsen.length > 0 && (
+          <div style={{ marginTop:20 }}>
+            <h2 style={{ fontWeight:700, fontSize:15, color:C.ink, margin:"0 0 4px" }}>
+              Fairness OK / PBK · {yrStr}
+            </h2>
+            <p style={{ color:C.mute, fontSize:12, margin:"0 0 12px" }}>
+              Aantal ingeplande OK- en PBK-dagdelen per arts dit jaar.
+            </p>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 }}>
+              <FairnessChart title="OK-diensten"  data={okData}  colorById={colorById}/>
+              <FairnessChart title="PBK-diensten" data={pbkData} colorById={colorById}/>
+            </div>
+          </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+/* fairness-staafdiagram per arts, zelfde stijl als Dienstplanning */
+function FairnessChart({ title, data, colorById }) {
+  if (!data.length) return null;
+  const avg = data.reduce((a,b)=>a+b.total,0)/data.length;
+  const spread = Math.max(...data.map(d=>d.total)) - Math.min(...data.map(d=>d.total));
+  return (
+    <div style={{ borderRadius:12, padding:16, background:"#fff", border:`1px solid ${C.line}` }}>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", marginBottom:2 }}>
+        <h3 style={{ color:C.ink, fontWeight:700, fontSize:14, margin:0 }}>{title}</h3>
+        <span style={{ color: spread<=1 ? "#16a34a" : "#d97706", fontSize:12, fontWeight:600 }}>spread {spread}</span>
+      </div>
+      <p style={{ color:C.mute, fontSize:11, marginBottom:8 }}>aantal dagdelen dit jaar · gemiddelde {avg.toFixed(1)}</p>
+      <ResponsiveContainer width="100%" height={150}>
+        <BarChart data={data} margin={{ top:14, right:8, left:-18, bottom:0 }}>
+          <XAxis dataKey="name" tick={{ fontSize:11, fill:C.mute }} axisLine={false} tickLine={false} interval={0}/>
+          <YAxis tick={{ fontSize:11, fill:C.mute }} axisLine={false} tickLine={false} allowDecimals={false}/>
+          <ReferenceLine y={avg} stroke={C.mute} strokeDasharray="4 4"/>
+          <Bar dataKey="total" radius={[5,5,0,0]}>
+            <LabelList dataKey="total" position="top" style={{ fontSize:11, fill:C.ink, fontWeight:600 }}/>
+            {data.map(d => { const c=colorById[d.id]; return <Cell key={d.id} fill={c.bg} stroke={c.ink} strokeWidth={1}/>; })}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
     </div>
   );
 }
