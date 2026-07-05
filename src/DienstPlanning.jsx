@@ -124,7 +124,7 @@ export default function DienstPlanning() {
 
   /* inzetbare artsen op basis van koppeling aan de dienst-activiteit */
   const weekdayDocs = staff.filter(s => s.activityIds?.includes(ACT_WEEKDAY) && s.group !== "Dienst-artsen");
-  const weekendDocs = staff.filter(s => s.activityIds?.includes(ACT_WEEKEND));
+  const weekendDocs = staff.filter(s => s.activityIds?.includes(ACT_WEEKEND) || s.group === "Dienst-artsen");
   const nameById = Object.fromEntries(staff.map(s => [s.id, s.name]));
 
   /* kleur per arts (stabiel op index in weekendlijst) */
@@ -138,6 +138,11 @@ export default function DienstPlanning() {
   const onDropWeekend = (date) => {
     if (!dragId) return;
     setWeekendPair(date, { staffId: dragId, source: "manual" });
+    setDragId(null);
+  };
+  const onDropWeekday = (date) => {
+    if (!dragId) return;
+    setWeekdayDuty(date, { staffId: dragId, source: "manual" });
     setDragId(null);
   };
   const clearWeekend  = () => weekStarts.forEach(s => clearWeekendPair(addDays(s, 5)));
@@ -243,7 +248,7 @@ export default function DienstPlanning() {
             <div style={{ display:"flex", alignItems:"center", gap:8 }}>
               <Bot size={16} color={BRAND}/>
               <h2 style={{ color:INK, fontWeight:700, fontSize:15, margin:0 }}>Weekdienst</h2>
-              <span style={{ color:MUTE, fontSize:11.5 }}>automatisch (CP-SAT) · {weekdayDocs.length} artsen</span>
+              <span style={{ color:MUTE, fontSize:11.5 }}>automatisch (CP-SAT) of sleep zelf · {weekdayDocs.length} artsen</span>
             </div>
             <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
               <input value={solverUrl} onChange={e=>setSolverUrl(e.target.value)}
@@ -272,6 +277,22 @@ export default function DienstPlanning() {
               {solveStatus.msg}
             </div>
           )}
+          <div style={{ display:"flex", flexWrap:"wrap", gap:6, marginBottom:10 }}>
+            {weekdayDocs.map(s => {
+              const c = colorById[s.id];
+              return (
+                <div key={s.id} draggable onDragStart={() => setDragId(s.id)}
+                  style={{ background:c.bg, color:c.ink, border:`1px solid ${c.ink}22`,
+                           borderRadius:6, padding:"5px 10px", fontWeight:600, fontSize:12.5,
+                           cursor:"grab", userSelect:"none" }}>
+                  {s.name}
+                </div>
+              );
+            })}
+            {weekdayDocs.length===0 && (
+              <span style={{ color:MUTE, fontSize:12 }}>Geen artsen gekoppeld aan weekdienst.</span>
+            )}
+          </div>
           <div style={{ overflowX:"auto" }}>
             <table style={{ width:"100%", borderCollapse:"collapse", minWidth:560 }}>
               <thead>
@@ -291,15 +312,27 @@ export default function DienstPlanning() {
                       const c = a ? (colorById[a.staffId] || ACTIVITY_COLORS[9]) : null;
                       return (
                         <td key={i} style={{ padding:4 }}>
-                          <div style={{ borderRadius:6, minHeight:44, padding:"6px 2px",
+                          <div onDragOver={e=>e.preventDefault()} onDrop={()=>onDropWeekday(date)}
+                               style={{ borderRadius:6, minHeight:44, padding:"6px 2px",
                                         display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center",
                                         background: a ? c.bg : "#fff",
                                         border: a ? `1px solid ${c.ink}33` : `1.5px dashed ${LINE}`,
                                         color: a ? c.ink : MUTE }}>
-                            <span style={{ fontWeight:600, fontSize:12.5, textAlign:"center", lineHeight:1.1 }}>
-                              {a ? nameById[a.staffId] : "—"}
-                            </span>
-                            {a && <span style={{ marginTop:2 }}><SourceTag kind={a.source}/></span>}
+                            {a ? (
+                              <>
+                                <div style={{ display:"flex", alignItems:"center", gap:5 }}>
+                                  <span style={{ fontWeight:600, fontSize:12.5, textAlign:"center", lineHeight:1.1 }}>
+                                    {nameById[a.staffId]}
+                                  </span>
+                                  <button onClick={()=>clearWeekdayDuty(date)} style={{ lineHeight:0, color:c.ink }}>
+                                    <X size={12}/>
+                                  </button>
+                                </div>
+                                <span style={{ marginTop:2 }}><SourceTag kind={a.source}/></span>
+                              </>
+                            ) : (
+                              <span style={{ fontSize:11, color:"#94a3b8" }}>—</span>
+                            )}
                           </div>
                         </td>
                       );

@@ -385,7 +385,7 @@ export function AppProvider({ children }) {
     return `${y}-${m}-${d}`;
   };
   const setWeekendDuty    = (date, val) => setDienstWeekend(p => ({ ...p, [date]: val }));
-  const setWeekendPair    = (date, val) => { const pair=_wePair(date); setDienstWeekend(p => ({ ...p, [date]: val, [pair]: val })); };
+  const setWeekendPair    = (date, val) => { const pair=_wePair(date); setDienstWeekend(p => { const n={ ...p, [date]: val }; if (!n[pair]) n[pair] = val; return n; }); };
   const clearWeekendDuty  = (date)      => setDienstWeekend(p => { const n={...p}; delete n[date]; return n; });
   const clearWeekendPair  = (date)      => { const pair=_wePair(date); setDienstWeekend(p => { const n={...p}; delete n[date]; delete n[pair]; return n; }); };
 
