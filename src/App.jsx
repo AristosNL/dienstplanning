@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import {
   Users, Settings, CalendarRange, Clock, LayoutDashboard,
   Cloud, CloudOff, Loader2, LogOut, CalendarDays,
+  PanelLeftClose, PanelLeftOpen,
 } from "lucide-react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { AppProvider, useApp } from "./AppContext";
@@ -28,7 +29,7 @@ const NAV_ADMIN = [
   { id:"admin",     label:"Beheer",    Icon:Settings },
 ];
 
-function CloudBadge() {
+function CloudBadge({ collapsed }) {
   const { cloud, loaded } = useApp();
   const map = {
     verbonden: { Icon:Cloud,    txt:"Opgeslagen", col:"#86efac" },
@@ -37,21 +38,27 @@ function CloudBadge() {
     lokaal:    { Icon:CloudOff, txt:"Lokaal",      col:T.sidebarMute },
   };
   const s = map[cloud] || map.lokaal;
+  const label = loaded ? s.txt : "Laden…";
+  if (collapsed) {
+    return <span title={label} style={{ color:s.col, display:"flex" }}><s.Icon size={14}/></span>;
+  }
   return (
     <span style={{ display:"inline-flex", alignItems:"center", gap:6,
                    color:s.col, fontSize:T.szXxs, fontWeight:600 }}>
-      <s.Icon size={12}/> {loaded ? s.txt : "Laden…"}
+      <s.Icon size={12}/> {label}
     </span>
   );
 }
 
-function SidebarItem({ item, active, onClick, muted }) {
+function SidebarItem({ item, active, onClick, muted, collapsed }) {
   const { Icon, label } = item;
   return (
-    <button onClick={onClick}
+    <button onClick={onClick} title={collapsed ? label : undefined}
       style={{
         display:"flex", alignItems:"center", gap:10,
-        width:"100%", padding:"10px 14px", margin:"1px 0",
+        width:"100%", padding: collapsed ? "10px 0" : "10px 14px",
+        justifyContent: collapsed ? "center" : "flex-start",
+        margin:"1px 0",
         background: active ? T.sidebarActive : "transparent",
         color: active ? "#fff" : muted ? T.sidebarMute : T.sidebarItem,
         borderLeft: active ? `3px solid ${T.sidebarAccent}` : "3px solid transparent",
@@ -60,37 +67,61 @@ function SidebarItem({ item, active, onClick, muted }) {
         textAlign:"left", transition:"background .12s",
       }}>
       <Icon size={16} style={{ flexShrink:0 }}/>
-      {label}
+      {!collapsed && label}
     </button>
   );
 }
 
 function Shell({ user }) {
   const [page, setPage] = useState("dag");
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem("sidebarCollapsed") === "1"; } catch { return false; }
+  });
+  const toggleCollapsed = () => setCollapsed(c => {
+    try { localStorage.setItem("sidebarCollapsed", c ? "0" : "1"); } catch {}
+    return !c;
+  });
+  const sidebarW = collapsed ? 56 : 200;
 
   return (
     <div style={{ display:"flex", height:"100vh", overflow:"hidden",
                   fontFamily:T.fontBody, background:T.panel }}>
 
       {/* ── SIDEBAR ─────────────────────────────────────────── */}
-      <nav style={{ width:200, flexShrink:0, background:T.sidebarBg,
+      <nav style={{ width:sidebarW, flexShrink:0, background:T.sidebarBg,
                     display:"flex", flexDirection:"column",
-                    position:"sticky", top:0, height:"100vh" }}>
+                    position:"sticky", top:0, height:"100vh",
+                    transition:"width .15s ease" }}>
 
-        {/* Logo */}
-        <div style={{ padding:"18px 16px 14px",
-                      borderBottom:`1px solid ${T.sidebarBd}` }}>
-          <div style={{ fontSize:13, fontWeight:700, color:"#e9d5ef",
-                        letterSpacing:.3 }}>AfdelingsPlan</div>
-          <div style={{ fontSize:T.szXxs, color:T.sidebarMute, marginTop:2 }}>
-            SKB Winterswijk
-          </div>
+        {/* Logo + inklap-knop */}
+        <div style={{ padding: collapsed ? "16px 8px 12px" : "18px 16px 14px",
+                      borderBottom:`1px solid ${T.sidebarBd}`,
+                      display:"flex", alignItems:"center",
+                      justifyContent: collapsed ? "center" : "space-between" }}>
+          {!collapsed && (
+            <div>
+              <div style={{ fontSize:13, fontWeight:700, color:"#e9d5ef",
+                            letterSpacing:.3 }}>AfdelingsPlan</div>
+              <div style={{ fontSize:T.szXxs, color:T.sidebarMute, marginTop:2 }}>
+                SKB Winterswijk
+              </div>
+            </div>
+          )}
+          <button onClick={toggleCollapsed}
+            title={collapsed ? "Menu uitklappen" : "Menu inklappen"}
+            style={{ background:"transparent", border:"none", cursor:"pointer",
+                     color:T.sidebarMute, padding:6, borderRadius:6,
+                     display:"flex", alignItems:"center", flexShrink:0 }}
+            onMouseEnter={e=>e.currentTarget.style.color="#fff"}
+            onMouseLeave={e=>e.currentTarget.style.color=T.sidebarMute}>
+            {collapsed ? <PanelLeftOpen size={16}/> : <PanelLeftClose size={16}/>}
+          </button>
         </div>
 
         {/* Planning navigatie */}
         <div style={{ padding:"10px 0", flex:1 }}>
           {NAV_MAIN.map(item => (
-            <SidebarItem key={item.id} item={item}
+            <SidebarItem key={item.id} item={item} collapsed={collapsed}
               active={page===item.id} onClick={() => setPage(item.id)}/>
           ))}
 
@@ -99,16 +130,17 @@ function Shell({ user }) {
 
           {/* Beheer navigatie */}
           {NAV_ADMIN.map(item => (
-            <SidebarItem key={item.id} item={item}
+            <SidebarItem key={item.id} item={item} collapsed={collapsed}
               active={page===item.id} onClick={() => setPage(item.id)} muted/>
           ))}
         </div>
 
         {/* Footer */}
-        <div style={{ padding:"12px 14px", borderTop:`1px solid ${T.sidebarBd}`,
-                      display:"flex", flexDirection:"column", gap:8 }}>
-          <CloudBadge/>
-          {user && (
+        <div style={{ padding: collapsed ? "12px 8px" : "12px 14px",
+                      borderTop:`1px solid ${T.sidebarBd}`,
+                      display:"flex", flexDirection:"column", alignItems: collapsed ? "center" : "stretch", gap:8 }}>
+          <CloudBadge collapsed={collapsed}/>
+          {user && !collapsed && (
             <>
               <div style={{ fontSize:T.szXxs, color:T.sidebarMute,
                             overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
@@ -123,6 +155,14 @@ function Shell({ user }) {
                 <LogOut size={12}/> Uitloggen
               </button>
             </>
+          )}
+          {user && collapsed && (
+            <button onClick={() => signOut(auth)} title={`Uitloggen (${user.email})`}
+              style={{ background:"transparent", border:`1px solid ${T.sidebarBd}`,
+                       color:T.sidebarItem, borderRadius:T.radius, padding:6,
+                       cursor:"pointer", display:"flex" }}>
+              <LogOut size={13}/>
+            </button>
           )}
         </div>
       </nav>

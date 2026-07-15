@@ -286,6 +286,19 @@ export default function DagPlanning() {
       }
       for (const d of eligibleDocs) d.manualOff = manualOff[d.id] || [];
 
+      /* Punt 2 (vervolg op de fix hierboven): een fixedOff/biweeklyOff-dag
+         die de gebruiker bewust heeft vrijgegeven (freeDayOverrides) moet
+         de solver ook NIET meer blokkeren. Zonder dit blijft de backend de
+         rauwe fixedOff/biweeklyOff van de medewerker toepassen, ongeacht of
+         de dagplanning-cel leeg is — de override moet dus expliciet mee. */
+      const availableOverride = {};
+      for (const ovKey of Object.keys(freeDayOverrides)) {
+        const [sid, date, period] = ovKey.split("__");
+        if (!weekDates.has(date)) continue;
+        (availableOverride[sid] ||= []).push({ date, period });
+      }
+      for (const d of eligibleDocs) d.availableOverride = availableOverride[d.id] || [];
+
       const yr = new Date().getFullYear();
       const artsActIds = new Set(Object.values(REQUIREMENT_ACT_MAP));
       const priorTotals = {};
@@ -336,6 +349,23 @@ export default function DagPlanning() {
       setSolveStatus("err");
       setSolveMsg("Plannen mislukt. Draait de solver-service en klopt de URL in Dienstplanning?");
     }
+  };
+
+  /* Maakt het automatisch gegenereerde arts-rooster van de zichtbare week
+     weer leeg: alle auto-cellen met een arts-activiteit (OK/PBK/Poli).
+     Handmatige toewijzingen en auto-VRIJ blijven staan. */
+  const clearArtsRooster = () => {
+    const artsActIds = new Set(Object.values(REQUIREMENT_ACT_MAP));
+    for (let dayIdx = 0; dayIdx < 5; dayIdx++) {
+      PERIODS.forEach(period => {
+        for (const s of staff) {
+          const k = `${weekStart}__${s.id}__${dayIdx}__${period}`;
+          const v = dagplanning[k];
+          if (v?.source === "auto" && artsActIds.has(v.activityId)) clearDagAssign(k);
+        }
+      });
+    }
+    setSolveStatus(null); setSolveMsg("");
   };
 
   /* Placeholder — knop staat klaar naast "Genereer arts-rooster", maar de
@@ -479,6 +509,17 @@ export default function DagPlanning() {
                 {solveStatus === "busy"
                   ? <><Loader2 size={13}/> Bezig…</>
                   : <><Bot size={13}/> Genereer arts-rooster</>}
+              </button>
+              <button
+                onClick={clearArtsRooster}
+                disabled={solveStatus==="busy"}
+                title="Verwijdert het automatisch gegenereerde arts-rooster van deze week (handmatige invoer blijft staan)"
+                style={{ display:"inline-flex", alignItems:"center", gap:6,
+                         borderRadius:7, padding:"5px 12px", fontSize:12.5, fontWeight:600,
+                         cursor: solveStatus==="busy" ? "not-allowed" : "pointer",
+                         background:"#fff", color:"#9a3412", border:"1px solid #fed7aa",
+                         opacity: solveStatus==="busy" ? .6 : 1 }}>
+                <Trash2 size={13}/> Leegmaken
               </button>
               {solveMsg && (
                 <span style={{ fontSize:12, display:"inline-flex", alignItems:"center", gap:4,
