@@ -337,6 +337,12 @@ export default function DagPlanning() {
     }
   };
 
+  /* Placeholder — knop staat klaar naast "Genereer arts-rooster", maar de
+     business rules voor assistenten zijn nog niet bepaald. Zodra die
+     bekend zijn: payload bouwen (zelfde patroon als generateArtsRooster,
+     endpoint /solve-assistenten) en de disabled-state hierboven verwijderen. */
+  const generateAssistentenRooster = async () => {};
+
   /* alleen dag-activiteiten in palet/grid; dienst-activiteiten horen hier niet */
   const dagActs = activities.filter(a => a.kind !== "dienst");
   const actById = Object.fromEntries(activities.map(a => [a.id, a]));
@@ -430,6 +436,16 @@ export default function DagPlanning() {
           <button onClick={() => setWeekStart(mondayOf(iso(new Date())))}
             style={{ ...navBtn, padding:"4px 36px", fontSize:12, fontWeight:600 }}>
             Deze week
+          </button>
+          <button
+            onClick={generateAssistentenRooster}
+            disabled
+            title="Nog niet actief — business rules voor assistenten moeten eerst bepaald worden"
+            style={{ display:"inline-flex", alignItems:"center", gap:6, marginLeft:"auto",
+                     borderRadius:7, padding:"6px 14px", fontSize:12.5, fontWeight:700,
+                     cursor:"not-allowed", background:"#fff", color:C.mute,
+                     border:`1px solid ${C.line}`, opacity:.7 }}>
+            <Bot size={13}/> Genereer assistenten-rooster
           </button>
         </div>
 

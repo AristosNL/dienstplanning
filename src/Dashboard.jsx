@@ -51,6 +51,8 @@ export default function Dashboard() {
 
   /* Bouwt een zelfstandige, print-vriendelijke HTML-tabel van de hele
      week-dagplanning (alle medewerkers × 5 dagen × 2 dagdelen). */
+  const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;")
+                     .replace(/>/g,"&gt;").replace(/"/g,"&quot;");
   const buildPrintHTML = () => {
     const grouped = GROUPS
       .filter(g => g !== "Dienst-artsen")
@@ -65,16 +67,16 @@ export default function Dashboard() {
       const act = actById[a.activityId];
       const col = activityColor(act);
       const label = act?.code || act?.label || "?";
-      return `<span style="background:${col.bg};color:${col.ink};border:1px solid ${col.border};border-radius:4px;padding:1px 6px;font-weight:600;font-size:11px">${label}</span>`;
+      return `<span style="background:${col.bg};color:${col.ink};border:1px solid ${col.border};border-radius:4px;padding:1px 6px;font-weight:600;font-size:11px">${esc(label)}</span>`;
     };
 
     const weekNo = (() => { const d=new Date(weekStart+"T00:00:00");const t=new Date(d);t.setDate(t.getDate()+3-((d.getDay()+6)%7));const f=new Date(t.getFullYear(),0,4);return 1+Math.round(((t-f)/864e5-3+((f.getDay()+6)%7))/7); })();
 
     let rows = "";
     for (const { group, members } of grouped) {
-      rows += `<tr><td colspan="11" style="background:#f3e8f8;color:#6c2a7d;font-weight:700;font-size:11px;padding:4px 8px;text-transform:uppercase;letter-spacing:.4px">${group}</td></tr>`;
+      rows += `<tr><td colspan="11" style="background:#f3e8f8;color:#6c2a7d;font-weight:700;font-size:11px;padding:4px 8px;text-transform:uppercase;letter-spacing:.4px">${esc(group)}</td></tr>`;
       for (const s of members) {
-        let tds = `<td style="font-weight:600;padding:5px 8px;border:1px solid #e8e0ed;white-space:nowrap">${s.name}</td>`;
+        let tds = `<td style="font-weight:600;padding:5px 8px;border:1px solid #e8e0ed;white-space:nowrap">${esc(s.name)}</td>`;
         for (let d=0; d<5; d++) for (const [pid] of PERIODS)
           tds += `<td style="text-align:center;padding:4px;border:1px solid #e8e0ed">${cell(s.id,d,pid)}</td>`;
         rows += `<tr>${tds}</tr>`;

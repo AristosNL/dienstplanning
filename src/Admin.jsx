@@ -704,6 +704,7 @@ export default function Admin() {
               <tbody>
                 {[
                   ["Vaste vrije dag / om-de-week vrij", "Nooit ingepland, ongeacht dekking."],
+                  ["VRIJ-cel (handmatig of automatisch)", "Telt even zwaar als een vaste vrije dag — geen onderscheid in bron."],
                   ["Afwezigheid (vakantie/scholing)", "Nooit ingepland tijdens de periode."],
                   ["Activiteit-koppeling", "Iemand met specifieke koppelingen mag alleen die activiteiten doen."],
                   ["Bij tekort: PBK eerst terug, dan OK", "Poli wordt nooit teruggegeven — dat is de restcapaciteit."],
@@ -729,6 +730,7 @@ export default function Admin() {
                 {[
                   ["Dekking (partial coverage)", "Straf per onvervulde vereiste — domineert alles.", "1000 / slot"],
                   ["OK ochtend+middag → 1 persoon", "Boven fairness, dwingt de koppeling af.", "15"],
+                  ["OK-verdeling binnen de week", "Voorkomt scheve OK-verdeling die jaar-fairness kan maskeren.", "12"],
                   ["Eerlijke verdeling (fairness)", "Spreiding van totale belasting over het jaar, incl. carry-in.", "10"],
                   ["Geen 2× Poli op één dag", "Wijkt voor fairness en de OK-regel als het niet anders kan.", "4"],
                   ["Voorkeur-vrij", "Zachte wens, licht gewicht.", "1"],
@@ -738,6 +740,75 @@ export default function Admin() {
                     <td style={{ padding:"6px 10px 6px 0", fontWeight:600, color:C.ink }}>{r}</td>
                     <td style={{ padding:"6px 10px 6px 0", color:C.sub }}>{d}</td>
                     <td style={{ padding:"6px 0", color:C.ink, fontWeight:700, textAlign:"right" }}>{w}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* SOLVER — ASSISTENTEN (voorbereiding, nog geen eigen regels) */}
+        <div style={{ borderRadius:12, background:C.white, border:`1px solid ${C.line}`, overflow:"hidden" }}>
+          <div style={{ padding:"13px 18px", borderBottom:`1px solid ${C.line}` }}>
+            <h2 style={{ fontWeight:700, fontSize:15, color:C.ink, margin:0 }}>Solver — assistenten (voorbereiding)</h2>
+            <p style={{ fontSize:11.5, color:C.mute, margin:"3px 0 0" }}>
+              Nog geen assistent-specifieke business rules. Onderstaand is wat al actief staat
+              via de gedeelde solver-infrastructuur; puur ter info.
+            </p>
+          </div>
+          <div style={{ padding:"14px 18px" }}>
+            <p style={{ fontSize:12, fontWeight:700, color:C.sub, margin:"0 0 6px" }}>Hard — altijd waar</p>
+            <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12.5, marginBottom:16 }}>
+              <tbody>
+                {[
+                  ["Vaste vrije dag / om-de-week vrij", "Nooit ingepland, ongeacht dekking."],
+                  ["VRIJ-cel (handmatig of automatisch)", "Telt even zwaar als een vaste vrije dag."],
+                  ["Afwezigheid (vakantie/scholing)", "Nooit ingepland tijdens de periode."],
+                ].map(([r,d]) => (
+                  <tr key={r} style={{ borderTop:`1px solid ${C.line}` }}>
+                    <td style={{ padding:"6px 10px 6px 0", fontWeight:600, color:C.ink, width:"38%" }}>{r}</td>
+                    <td style={{ padding:"6px 0", color:C.sub }}>{d}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <p style={{ fontSize:12, fontWeight:700, color:C.sub, margin:"0 0 6px" }}>Zacht — gewogen, hoger wint bij conflict</p>
+            <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12.5, marginBottom:16 }}>
+              <thead>
+                <tr style={{ borderBottom:`1px solid ${C.line}` }}>
+                  <th style={{ textAlign:"left", padding:"4px 10px 6px 0", color:C.mute, fontWeight:600 }}>Regel</th>
+                  <th style={{ textAlign:"left", padding:"4px 0 6px", color:C.mute, fontWeight:600 }}>Betekenis</th>
+                  <th style={{ textAlign:"right", padding:"4px 0 6px", color:C.mute, fontWeight:600 }}>Gewicht</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[
+                  ["Dekking (partial coverage)", "Straf per onvervulde vereiste — domineert alles.", "1000 / slot"],
+                  ["Eerlijke verdeling (fairness)", "Spreiding van totale belasting, incl. carry-in.", "10"],
+                  ["Voorkeur-vrij", "Zachte wens, licht gewicht.", "1"],
+                  ["Continuïteit", "Uitgeschakeld.", "0"],
+                ].map(([r,d,w]) => (
+                  <tr key={r} style={{ borderTop:`1px solid ${C.line}` }}>
+                    <td style={{ padding:"6px 10px 6px 0", fontWeight:600, color:C.ink }}>{r}</td>
+                    <td style={{ padding:"6px 10px 6px 0", color:C.sub }}>{d}</td>
+                    <td style={{ padding:"6px 0", color:C.ink, fontWeight:700, textAlign:"right" }}>{w}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <p style={{ fontSize:12, fontWeight:700, color:C.sub, margin:"0 0 6px" }}>Nog niet ingevuld</p>
+            <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12.5 }}>
+              <tbody>
+                {[
+                  ["Activiteit-koppelingen", "Welke taken altijd door dezelfde persoon (zoals OK-koppeling bij artsen)."],
+                  ["Taak-spreiding per dag", "Bijv. niet twee keer dezelfde taak op één dag."],
+                  ["Overig", "Eventuele andere assistent-specifieke regels."],
+                ].map(([r,d]) => (
+                  <tr key={r} style={{ borderTop:`1px solid ${C.line}` }}>
+                    <td style={{ padding:"6px 10px 6px 0", fontWeight:600, color:C.mute, width:"38%" }}>{r}</td>
+                    <td style={{ padding:"6px 0", color:C.mute, fontStyle:"italic" }}>{d}</td>
                   </tr>
                 ))}
               </tbody>

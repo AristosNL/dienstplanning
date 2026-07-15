@@ -156,7 +156,9 @@ const INITIAL_DIENST_CARRY = {
 const PERIOD_TIMES = { AM: ["08:00:00", "13:00:00"], PM: ["13:00:00", "16:00:00"] };
 
 function icsEscape(s) {
-  return String(s).replace(/\\/g, "\\\\").replace(/,/g, "\\,").replace(/;/g, "\\;");
+  return String(s)
+    .replace(/\\/g, "\\\\").replace(/,/g, "\\,").replace(/;/g, "\\;")
+    .replace(/\r?\n/g, "\\n");   // voorkomt ICS header-injectie via regeleindes in namen/labels
 }
 
 export function buildPersonICS(staffId, staffName, dagplanning, activities, dienstWeekday, dienstWeekend) {

@@ -62,7 +62,8 @@ export default async (req, context) => {
       },
     });
   } catch (e) {
-    return new Response("Kon agenda niet ophalen: " + e.message, { status: 500 });
+    console.error("agenda fetch failed:", e);          // details alleen in Netlify-log
+    return new Response("Kon agenda niet ophalen.", { status: 500 });
   }
 };
 
