@@ -256,6 +256,12 @@ export function AppProvider({ children }) {
   const [staff,       setStaff]       = useState(INITIAL_STAFF);
   const [activities,  setActivities]  = useState(INITIAL_ACTIVITIES);
   const [dagplanning, setDagplanning] = useState(INITIAL_DAGPLANNING);
+  /* Onthoudt welke normaal-vaste-vrije dagdelen (fixedOff/biweeklyOff) de
+     gebruiker bewust heeft vrijgegeven, zodat het auto-VRIJ-effect in
+     DagPlanning ze niet meteen weer dichttimmert. Sleutel: staffId__date__period. */
+  const [freeDayOverrides, setFreeDayOverrides] = useState({});
+  const setFreeDayOverride   = (key) => setFreeDayOverrides(p => ({ ...p, [key]: true }));
+  const clearFreeDayOverride = (key) => setFreeDayOverrides(p => { const n={...p}; delete n[key]; return n; });
   const [notes,       setNotes]       = useState(INITIAL_NOTES);
   const [dienstWeekday, setDienstWeekday] = useState(INITIAL_DIENST_WEEKDAY);
   const [dienstWeekend, setDienstWeekend] = useState(INITIAL_DIENST_WEEKEND);
@@ -429,6 +435,7 @@ export function AppProvider({ children }) {
           setDienstWeekday(d.dienstWeekday || {});
           setDienstWeekend(d.dienstWeekend || {});
           if (d.dienstCarry) setDienstCarry(d.dienstCarry);
+          setFreeDayOverrides(d.freeDayOverrides || {});
         }
         const st = await getDoc(doc(db, "appdata", "settings"));
         if (st.exists() && st.data().solverUrl) setSolverUrl(st.data().solverUrl);
@@ -458,9 +465,9 @@ export function AppProvider({ children }) {
   }, [staff, activities, loaded]);
   useEffect(() => {
     if (!loaded || !firebaseReady) return;
-    const t = setTimeout(() => save("planning", { dagplanning, notes, dienstWeekday, dienstWeekend, dienstCarry }), 600);
+    const t = setTimeout(() => save("planning", { dagplanning, notes, dienstWeekday, dienstWeekend, dienstCarry, freeDayOverrides }), 600);
     return () => clearTimeout(t);
-  }, [dagplanning, notes, dienstWeekday, dienstWeekend, dienstCarry, loaded]);
+  }, [dagplanning, notes, dienstWeekday, dienstWeekend, dienstCarry, freeDayOverrides, loaded]);
   useEffect(() => {
     if (!loaded || !firebaseReady) return;
     const t = setTimeout(() => save("settings", { solverUrl }), 600);
@@ -477,6 +484,7 @@ export function AppProvider({ children }) {
       activities, addActivity, updateActivity, deleteActivity, activityUsage, activityStaff,
       staff, addStaff, updateStaff, deleteStaff, staffPlanUsage,
       dagplanning, setDagAssign, clearDagAssign,
+      freeDayOverrides, setFreeDayOverride, clearFreeDayOverride,
       notes, addNote, updateNote, deleteNote,
       dienstWeekday, dienstWeekend, dienstCarry, clearDienstCarry,
       setWeekdayDuty, clearWeekdayDuty, setWeekendDuty, clearWeekendDuty,

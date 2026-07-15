@@ -232,7 +232,8 @@ function Notes({ weekKey }) {
 /* ── Hoofdcomponent ───────────────────────────────────────────── */
 export default function DagPlanning() {
   const { staff, activities, dagplanning, setDagAssign, clearDagAssign,
-          requirements, solverUrl, poliReqs, setReturnedReqs, setPoliReqs } = useApp();
+          requirements, solverUrl, poliReqs, setReturnedReqs, setPoliReqs,
+          freeDayOverrides, setFreeDayOverride, clearFreeDayOverride } = useApp();
   const [weekStart, setWeekStart] = useState(mondayOf(iso(new Date())));
   const [collapsed, setCollapsed] = useState({});
   const toggleGroup = (g) => setCollapsed(p => ({ ...p, [g]: !p[g] }));
@@ -381,11 +382,13 @@ export default function DagPlanning() {
         const isFixed = s.fixedOff?.includes(wd) || isBiweeklyOff(s, dateStr, wd);
         PERIODS.forEach(period => {
           const k = `${weekStart}__${s.id}__${dayIdx}__${period}`;
+          const ovKey = `${s.id}__${dateStr}__${period}`;
           const existing = dagplanning[k];
-          if (isFixed && !existing) {
+          if (isFixed && !existing && !freeDayOverrides[ovKey]) {
             setDagAssign(k, { activityId: "VRIJ", source: "auto" });
           } else if (!isFixed && existing?.activityId === "VRIJ" && existing?.source === "auto") {
             clearDagAssign(k); // vaste/om-de-week vrije dag is verwijderd → verouderde entry opruimen
+            if (freeDayOverrides[ovKey]) clearFreeDayOverride(ovKey);
           }
         });
       }
@@ -621,7 +624,12 @@ export default function DagPlanning() {
                               conflict={conflict}
                               soft={soft}
                               onDrop={() => handleDrop(s.id, dayIdx, period)}
-                              onClear={() => clearDagAssign(k)}
+                              onClear={() => {
+                                const wd = WD_MAP[new Date(dateOf(dayIdx) + "T00:00:00").getDay()];
+                                const isFixed = s.fixedOff?.includes(wd) || isBiweeklyOff(s, dateOf(dayIdx), wd);
+                                if (isFixed) setFreeDayOverride(`${s.id}__${dateOf(dayIdx)}__${period}`);
+                                clearDagAssign(k);
+                              }}
                             />
                           </td>
                         );
