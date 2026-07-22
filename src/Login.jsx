@@ -1,54 +1,58 @@
 /**
- * Login.jsx — inlogscherm (e-mail + wachtwoord)
+ * Login.jsx — inlogscherm (gebruikersnaam + wachtwoord)
  *
- * Accounts maak je aan in de Firebase-console (Authentication → Users).
- * De app biedt geen zelf-registratie; alleen inloggen en wachtwoord resetten.
+ * Eén gedeeld account: gebruikersnaam "dreamteam", wachtwoord door de
+ * beheerder ingesteld. Achter de schermen loopt dit nog steeds via een
+ * echt Firebase Auth-account (nodig omdat de Firestore-regels toegang
+ * afschermen op request.auth != null) — de gebruikersnaam wordt intern
+ * vertaald naar het vaste backing-e-mailadres hieronder.
+ *
+ * EENMALIGE SETUP (door de beheerder, in de Firebase-console):
+ * Authentication → Users → voeg een gebruiker toe met e-mailadres
+ * dreamteam@afdelingsplan.local en het gewenste wachtwoord.
+ * Bestaande persoonlijke accounts blijven ook werken (zie ERR_NL hieronder);
+ * verwijder ze in de console als je alleen het gedeelde account wilt.
  */
 
 import { useState } from "react";
-import { signInWithEmailAndPassword, sendPasswordResetEmail } from "firebase/auth";
+import { signInWithEmailAndPassword } from "firebase/auth";
 import { auth } from "./firebase";
-import { CalendarDays, LogIn, Loader2, AlertCircle, MailCheck } from "lucide-react";
+import { CalendarDays, LogIn, Loader2, AlertCircle } from "lucide-react";
 import C from "./tokens";
 
+const LOGIN_USERNAME = "dreamteam";
+const LOGIN_EMAIL    = "dreamteam@afdelingsplan.local"; // vast backing-account, geen echte mailbox
 
 const ERR_NL = {
-  "auth/invalid-email": "Ongeldig e-mailadres.",
-  "auth/invalid-credential": "E-mailadres of wachtwoord onjuist.",
-  "auth/user-not-found": "Geen account met dit e-mailadres.",
-  "auth/wrong-password": "Wachtwoord onjuist.",
+  "auth/invalid-email":     "Gebruikersnaam of wachtwoord onjuist.",
+  "auth/invalid-credential":"Gebruikersnaam of wachtwoord onjuist.",
+  "auth/user-not-found":    "Gebruikersnaam of wachtwoord onjuist.",
+  "auth/wrong-password":    "Gebruikersnaam of wachtwoord onjuist.",
   "auth/too-many-requests": "Te veel pogingen. Probeer het later opnieuw.",
 };
 
 export default function Login() {
-  const [email, setEmail] = useState("");
-  const [pw, setPw]       = useState("");
-  const [busy, setBusy]   = useState(false);
-  const [err, setErr]     = useState("");
-  const [info, setInfo]   = useState("");
+  const [username, setUsername] = useState("");
+  const [pw, setPw]             = useState("");
+  const [busy, setBusy]         = useState(false);
+  const [err, setErr]           = useState("");
 
   const submit = async () => {
-    setErr(""); setInfo("");
-    if (!email || !pw) { setErr("Vul e-mail en wachtwoord in."); return; }
+    setErr("");
+    if (!username || !pw) { setErr("Vul gebruikersnaam en wachtwoord in."); return; }
     setBusy(true);
     try {
-      await signInWithEmailAndPassword(auth, email.trim(), pw);
+      // gebruikersnaam "dreamteam" -> vast backing-e-mailadres; andere
+      // waarden gaan er ongewijzigd doorheen (voor eventuele losse accounts)
+      const loginEmail = username.trim().toLowerCase() === LOGIN_USERNAME
+        ? LOGIN_EMAIL
+        : username.trim();
+      await signInWithEmailAndPassword(auth, loginEmail, pw);
       // onAuthStateChanged in App.jsx pikt de rest op
     } catch (e) {
       setErr(ERR_NL[e.code] || "Inloggen mislukt. Controleer je gegevens.");
     } finally {
       setBusy(false);
-    }
-  };
-
-  const reset = async () => {
-    setErr(""); setInfo("");
-    if (!email) { setErr("Vul eerst je e-mailadres in om te resetten."); return; }
-    try {
-      await sendPasswordResetEmail(auth, email.trim());
-      setInfo("Reset-mail verstuurd. Check je inbox.");
-    } catch (e) {
-      setErr(ERR_NL[e.code] || "Kon geen reset-mail versturen.");
     }
   };
 
@@ -71,10 +75,10 @@ export default function Login() {
         {/* formulier */}
         <div style={{ padding:"0 28px 24px", display:"flex", flexDirection:"column", gap:12 }}>
           <div>
-            <label style={lbl}>E-mailadres</label>
-            <input type="email" value={email} onChange={e=>setEmail(e.target.value)}
+            <label style={lbl}>Gebruikersnaam</label>
+            <input type="text" value={username} onChange={e=>setUsername(e.target.value)}
               onKeyDown={e=>e.key==="Enter"&&submit()} autoComplete="username"
-              placeholder="naam@ziekenhuis.nl" style={inp}/>
+              placeholder="dreamteam" style={inp}/>
           </div>
           <div>
             <label style={lbl}>Wachtwoord</label>
@@ -88,11 +92,6 @@ export default function Login() {
               <AlertCircle size={14}/> {err}
             </div>
           )}
-          {info && (
-            <div style={{ display:"flex", alignItems:"center", gap:6, color:C.ok, fontSize:12.5 }}>
-              <MailCheck size={14}/> {info}
-            </div>
-          )}
 
           <button onClick={submit} disabled={busy}
             style={{ display:"inline-flex", alignItems:"center", justifyContent:"center", gap:8,
@@ -101,12 +100,6 @@ export default function Login() {
                      opacity: busy ? .7 : 1, marginTop:4 }}>
             {busy ? <Loader2 size={16}/> : <LogIn size={16}/>}
             Inloggen
-          </button>
-
-          <button onClick={reset}
-            style={{ background:"none", border:"none", color:C.sub, fontSize:12,
-                     cursor:"pointer", marginTop:2 }}>
-            Wachtwoord vergeten?
           </button>
         </div>
       </div>

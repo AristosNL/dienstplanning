@@ -46,6 +46,17 @@ const STATUS = {
   X:    { code:"x",    label:"Niet werkzaam", bg:C.panel, ink:C.mute, border:C.line },
 };
 
+/* Afwezigheid uit Personeel — wordt NIET in de dagplanning opgeslagen maar
+   afgeleid getoond. Personeel blijft zo de enige bron: pas je daar een
+   vakantie aan, dan verandert de dagplanning direct mee en blijven er geen
+   verouderde cellen achter. Kleuren gelijk aan die in Personeel. */
+const ABSENCE = {
+  vakantie: { code:"vakantie", label:"Vakantie", bg:"#dbeafe", ink:"#1e40af", border:"#bfdbfe" },
+  cursus:   { code:"cursus",   label:"Cursus",   bg:"#fef9c3", ink:"#854d0e", border:"#fef08a" },
+};
+const absenceOn = (staff, dateStr) =>
+  (staff.absences || []).find(a => a.from && a.to && dateStr >= a.from && dateStr <= a.to) || null;
+
 /* ── date helpers ─────────────────────────────────────────────── */
 const iso = (d) => { const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), day=String(d.getDate()).padStart(2,'0'); return `${y}-${m}-${day}`; };
 const addDays = (isoStr, n) => { const d = new Date(isoStr+"T00:00:00"); d.setDate(d.getDate()+n); return iso(d); };
@@ -131,10 +142,14 @@ function PaletteChip({ label, bg, ink, border, onDragStart }) {
 
 /* ── één cel ──────────────────────────────────────────────────── */
 /* Geeft alleen de binnenste div terug — de <td> wrapper zit in de aanroep */
-function Cell({ assignment, conflict, soft, activity, onDrop, onClear }) {
+function Cell({ assignment, conflict, soft, activity, absence, onDrop, onClear }) {
   const [hover, setHover] = useState(false);
 
   let bg = C.white, ink = C.mute, border = C.line, content = null, dashed = true;
+  /* Een ingevulde cel wint altijd van de afgeleide afwezigheid: staat er al
+     "vrij" (of een activiteit), dan blijft die gewoon staan. */
+  const showAbsence = !assignment && !!absence;
+  const absStyle = showAbsence ? (ABSENCE[absence.type] || ABSENCE.vakantie) : null;
 
   if (assignment) {
     dashed = false;
@@ -145,6 +160,9 @@ function Cell({ assignment, conflict, soft, activity, onDrop, onClear }) {
       const col = activityColor(activity);
       bg = col.bg; ink = col.ink; border = col.border; content = activity.code || "?";
     }
+  } else if (showAbsence) {
+    dashed = false;
+    bg = absStyle.bg; ink = absStyle.ink; border = absStyle.border; content = absStyle.code;
   }
 
   return (
@@ -153,13 +171,16 @@ function Cell({ assignment, conflict, soft, activity, onDrop, onClear }) {
       onMouseLeave={() => setHover(false)}
       onDragOver={(e)=>e.preventDefault()}
       onDrop={onDrop}
-      title={conflict ? `Conflict: ${conflict}` : soft ? `Let op: ${soft}` : (activity?.label || "")}
+      title={conflict ? `Conflict: ${conflict}`
+            : soft ? `Let op: ${soft}`
+            : showAbsence ? `${absStyle.label}${absence.label ? ` — ${absence.label}` : ""} (${fmtNL(absence.from)} t/m ${fmtNL(absence.to)}) · ingesteld bij Personeel`
+            : (activity?.label || "")}
       style={{
         position:"relative", height:"100%", width:"100%",
         borderRadius:7, background:bg,
         border: conflict ? `2px solid ${C.err}` : dashed ? `1.5px dashed ${C.line}` : `1px solid ${border}`,
         display:"flex", alignItems:"center", justifyContent:"center", gap:3,
-        fontSize:11.5, fontWeight:700, color:ink, cursor:"default",
+        fontSize: showAbsence ? 10 : 11.5, fontWeight:700, color:ink, cursor:"default",
         boxShadow: hover && !dashed ? "0 2px 6px -1px rgba(45,19,51,.18)" : "none",
         transform: hover && !dashed ? "translateY(-1px)" : "none",
         transition: "box-shadow .12s, transform .12s",
@@ -664,6 +685,7 @@ export default function DagPlanning() {
                               activity={act}
                               conflict={conflict}
                               soft={soft}
+                              absence={asg ? null : absenceOn(s, dateOf(dayIdx))}
                               onDrop={() => handleDrop(s.id, dayIdx, period)}
                               onClear={() => {
                                 const wd = WD_MAP[new Date(dateOf(dayIdx) + "T00:00:00").getDay()];
@@ -689,6 +711,13 @@ export default function DagPlanning() {
           <span style={{ display:"inline-flex", alignItems:"center", gap:4 }}><Hand size={12} color="#7c3aed"/> handmatig</span>
           <span style={{ display:"inline-flex", alignItems:"center", gap:4 }}><Bot size={12} color="#2563eb"/> automatisch</span>
           <span style={{ display:"inline-flex", alignItems:"center", gap:4 }}><AlertTriangle size={12} color={C.err}/> hard conflict (vrije dag / vakantie / koppeling)</span>
+          <span style={{ display:"inline-flex", alignItems:"center", gap:4 }}>
+            <span style={{ width:10, height:10, borderRadius:3, background:ABSENCE.vakantie.bg,
+                           border:`1px solid ${ABSENCE.vakantie.border}`, display:"inline-block" }}/>
+            <span style={{ width:10, height:10, borderRadius:3, background:ABSENCE.cursus.bg,
+                           border:`1px solid ${ABSENCE.cursus.border}`, display:"inline-block" }}/>
+            vakantie / cursus (uit Personeel)
+          </span>
           <span style={{ display:"inline-flex", alignItems:"center", gap:4 }}><span style={{ color:C.warn, fontSize:15, lineHeight:1 }}>•</span> voorkeur vrij</span>
         </div>
 

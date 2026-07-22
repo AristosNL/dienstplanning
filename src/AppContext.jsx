@@ -161,34 +161,75 @@ function icsEscape(s) {
     .replace(/\r?\n/g, "\\n");   // voorkomt ICS header-injectie via regeleindes in namen/labels
 }
 
+/* Tijdstempel (UTC) + volgnummer: zonder DTSTAMP is een VEVENT ongeldig, en
+   zonder oplopende SEQUENCE/LAST-MODIFIED weigeren agenda's een gewijzigde
+   afspraak te vervangen — dan blijft de oude versie zichtbaar staan. */
+function icsStamp() {
+  const d = new Date(), p = (n) => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}${p(d.getUTCMonth()+1)}${p(d.getUTCDate())}`
+       + `T${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}Z`;
+}
+const nextDay = (dateStr) => {
+  const dt = new Date(dateStr + "T00:00:00"); dt.setDate(dt.getDate() + 1);
+  const y=dt.getFullYear(), m=String(dt.getMonth()+1).padStart(2,"0"), d=String(dt.getDate()).padStart(2,"0");
+  return `${y}${m}${d}`;
+};
+
 export function buildPersonICS(staffId, staffName, dagplanning, activities, dienstWeekday, dienstWeekend) {
   const actById = Object.fromEntries(activities.map(a => [a.id, a]));
+  const STAMP = icsStamp();
+  const SEQ   = Math.floor((Date.now() - Date.UTC(2020, 0, 1)) / 60000); // loopt per minuut op
   const lines = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//AfdelingsPlan//NL",
     "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
     `X-WR-CALNAME:${icsEscape(staffName)} — AfdelingsPlan`,
+    "X-WR-TIMEZONE:Europe/Amsterdam",
+    "X-PUBLISHED-TTL:PT1H",
   ];
 
-  const addTimed = (dateStr, period, summary, uidSuffix) => {
+  /* UID is stabiel per dagdeel-vakje (persoon + datum + dagdeel), los van
+     WAT erin staat. Verandert een vakje van "Vrij" naar "Polikliniek", dan
+     blijft de UID gelijk en vervangt de agenda de afspraak — in plaats van
+     er een tweede naast te zetten en de oude als spook te laten staan. */
+  const slotUid = (dateStr, period) => `afdplan-${staffId}-${dateStr}-${period}@afdelingsplan`;
+
+  const addTimed = (dateStr, period, summary, uid) => {
     const [hS, hE] = PERIOD_TIMES[period];
     const d = dateStr.replace(/-/g, "");
     lines.push("BEGIN:VEVENT");
-    lines.push(`UID:afdplan-${staffId}-${dateStr}-${period}-${uidSuffix}@afdelingsplan`);
+    lines.push(`UID:${uid}`);
+    lines.push(`DTSTAMP:${STAMP}`);
     lines.push(`DTSTART:${d}T${hS.replace(/:/g,"")}`);
     lines.push(`DTEND:${d}T${hE.replace(/:/g,"")}`);
     lines.push(`SUMMARY:${icsEscape(summary)}`);
+    lines.push(`SEQUENCE:${SEQ}`);
+    lines.push(`LAST-MODIFIED:${STAMP}`);
     lines.push("END:VEVENT");
   };
-  const addAllDay = (dateStr, summary, uidSuffix) => {
-    const start = dateStr.replace(/-/g, "");
-    const end   = (() => { const dt = new Date(dateStr+"T00:00:00"); dt.setDate(dt.getDate()+1);
-      const y=dt.getFullYear(),m=String(dt.getMonth()+1).padStart(2,"0"),dd=String(dt.getDate()).padStart(2,"0");
-      return `${y}${m}${dd}`; })();
+  const addAllDay = (dateStr, summary, uid) => {
     lines.push("BEGIN:VEVENT");
-    lines.push(`UID:afdplan-${staffId}-${dateStr}-${uidSuffix}@afdelingsplan`);
-    lines.push(`DTSTART;VALUE=DATE:${start}`);
-    lines.push(`DTEND;VALUE=DATE:${end}`);
+    lines.push(`UID:${uid}`);
+    lines.push(`DTSTAMP:${STAMP}`);
+    lines.push(`DTSTART;VALUE=DATE:${dateStr.replace(/-/g,"")}`);
+    lines.push(`DTEND;VALUE=DATE:${nextDay(dateStr)}`);
     lines.push(`SUMMARY:${icsEscape(summary)}`);
+    lines.push(`SEQUENCE:${SEQ}`);
+    lines.push(`LAST-MODIFIED:${STAMP}`);
+    lines.push("END:VEVENT");
+  };
+  /* Opruim-afspraak: vertelt de agenda expliciet dat een afspraak met deze
+     UID weg moet. Nodig voor spoken die door de ÓÚDE UID-opzet zijn ontstaan
+     (die UID komt nergens meer voor, dus zou de agenda hem nooit opruimen). */
+  const addCancelled = (dateStr, uid) => {
+    lines.push("BEGIN:VEVENT");
+    lines.push(`UID:${uid}`);
+    lines.push(`DTSTAMP:${STAMP}`);
+    lines.push(`DTSTART;VALUE=DATE:${dateStr.replace(/-/g,"")}`);
+    lines.push(`DTEND;VALUE=DATE:${nextDay(dateStr)}`);
+    lines.push("SUMMARY:(vervallen)");
+    lines.push("STATUS:CANCELLED");
+    lines.push(`SEQUENCE:${SEQ}`);
+    lines.push(`LAST-MODIFIED:${STAMP}`);
     lines.push("END:VEVENT");
   };
 
@@ -197,28 +238,37 @@ export function buildPersonICS(staffId, staffName, dagplanning, activities, dien
     if (!val?.activityId) continue;
     const [wkMon, sid, dayIdxStr, period] = key.split("__");
     if (sid !== staffId) continue;
+    if (!PERIOD_TIMES[period]) continue;               // onbekend dagdeel = corrupte sleutel
     const dayIdx = parseInt(dayIdxStr);
-    const d = new Date(wkMon + "T00:00:00"); d.setDate(d.getDate() + dayIdx);
+    if (!(dayIdx >= 0 && dayIdx <= 6)) continue;
+    const d = new Date(wkMon + "T00:00:00");
+    if (isNaN(d)) continue;                            // onleesbare weeksleutel overslaan
+    d.setDate(d.getDate() + dayIdx);
     const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,"0"), dy=String(d.getDate()).padStart(2,"0");
     const dateStr = `${y}-${m}-${dy}`;
+    const uid = slotUid(dateStr, period);
 
     if (val.activityId === "VRIJ") {
-      addAllDay(dateStr, "Vrij", `vrij-${period}`);
+      addAllDay(dateStr, "Vrij", uid);
+      // ruim een eventueel spook op uit de oude UID-opzet (toen was dit een activiteit)
+      addCancelled(dateStr, `afdplan-${staffId}-${dateStr}-${period}-dag@afdelingsplan`);
     } else if (val.activityId === "X") {
       continue; // "niet werkzaam" — geen agenda-item
     } else {
       const label = actById[val.activityId]?.label || actById[val.activityId]?.code || val.activityId;
-      addTimed(dateStr, period, label, "dag");
+      addTimed(dateStr, period, label, uid);
+      // ruim een eventueel spook op uit de oude UID-opzet (toen stond hier "Vrij")
+      addCancelled(dateStr, `afdplan-${staffId}-${dateStr}-vrij-${period}@afdelingsplan`);
     }
   }
 
   /* Weekdienst — hele dag */
   for (const [dateStr, a] of Object.entries(dienstWeekday || {})) {
-    if (a?.staffId === staffId) addAllDay(dateStr, "Weekdienst", "weekdag");
+    if (a?.staffId === staffId) addAllDay(dateStr, "Weekdienst", `afdplan-${staffId}-${dateStr}-weekdag@afdelingsplan`);
   }
   /* Weekenddienst — hele dag */
   for (const [dateStr, a] of Object.entries(dienstWeekend || {})) {
-    if (a?.staffId === staffId) addAllDay(dateStr, "Weekenddienst", "weekend");
+    if (a?.staffId === staffId) addAllDay(dateStr, "Weekenddienst", `afdplan-${staffId}-${dateStr}-weekend@afdelingsplan`);
   }
 
   lines.push("END:VCALENDAR");
