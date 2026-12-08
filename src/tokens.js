@@ -43,6 +43,7 @@ const T = {
   errBd:  "#fecaca",
   errLt:  "#fff1f2",
   warnLt: "#fffbeb",
+  overlay:"rgba(26,16,23,0.45)",   // achtergrond achter dialogen
 
   /* ── Sidebar (donker paars) ─────────────────────────────────── */
   sidebarBg:    "#2d1333",

@@ -5,7 +5,7 @@
  * Delete gebruikt ConfirmDialog met impact-check.
  */
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Users, Plus, Trash2, X, Check,
   ChevronDown, ChevronUp, Calendar, Clock,
@@ -17,12 +17,15 @@ import C from "./tokens";
 
 
 const ROLES = [
-  { id: "dokter",      label: "Dokter",        color: "#dbeafe", ink: "#1e40af" },
-  { id: "assistent",   label: "Assistent",     color: "#dcfce7", ink: "#166534" },
-  { id: "secretaresse",label: "Secretaresse",  color: "#fef9c3", ink: "#854d0e" },
-  { id: "pa_io",       label: "PA io",         color: "#fae8ff", ink: "#86198f" },
-  { id: "huidtherapeut",label:"Huidtherapeut", color: "#cffafe", ink: "#155e75" },
+  { id: "dokter",      label: "Dokter",        plural:"Dokters",        color: "#dbeafe", ink: "#1e40af" },
+  { id: "assistent",   label: "Assistent",     plural:"Assistenten",    color: "#dcfce7", ink: "#166534" },
+  { id: "secretaresse",label: "Secretaresse",  plural:"Secretaresses",  color: "#fef9c3", ink: "#854d0e" },
+  { id: "pa_io",       label: "PA io",         plural:"PA io's",        color: "#fae8ff", ink: "#86198f" },
+  { id: "huidtherapeut",label:"Huidtherapeut", plural:"Huidtherapeuten",color: "#cffafe", ink: "#155e75" },
 ];
+/* oudere/geïmporteerde records kunnen velden missen */
+const normalize = (p) => ({ fixedOff:[], preferOff:[], biweeklyOff:[], absences:[], activityIds:[],
+                            name:"", contractHours:0, ...p });
 const roleById = Object.fromEntries(ROLES.map(r => [r.id, r]));
 const DAYS = ["ma","di","wo","do","vr","za","zo"];
 
@@ -219,14 +222,25 @@ function Field({ label, children }) {
 
 function StaffCard({ person, activities, onSave, onRequestDelete }) {
   const [open, setOpen]   = useState(false);
-  const [draft, setDraft] = useState(person);
-  const [dirty, setDirty] = useState(false);
+  const [draft, setDraft] = useState(() => normalize(person));
+  const changed = useRef(new Set());          // velden die de gebruiker hier wijzigde
+  const dirty = changed.current.size > 0;
 
-  const upd = (f, v) => { setDraft(p => ({...p,[f]:v})); setDirty(true); };
-  const save = () => { onSave(draft); setDirty(false); setOpen(false); };
-  const discard = () => { setDraft(person); setDirty(false); setOpen(false); };
+  /* wijzigingen van elders (collega via live sync, weekend-import) overnemen
+     zolang je hier niets aan het bewerken bent */
+  useEffect(() => { if (!changed.current.size) setDraft(normalize(person)); }, [person]);
 
-  const absWarn = draft.absences.some(a => a.from > a.to);
+  const upd = (f, v) => { changed.current.add(f); setDraft(p => ({...p,[f]:v})); };
+  /* alleen de gewijzigde velden over de actuele versie leggen, zodat een
+     gelijktijdige wijziging van een ander aan een ánder veld niet verloren gaat */
+  const save = () => {
+    const patch = Object.fromEntries([...changed.current].map(f => [f, draft[f]]));
+    onSave({ ...person, ...patch });
+    changed.current = new Set(); setOpen(false);
+  };
+  const discard = () => { changed.current = new Set(); setDraft(normalize(person)); setOpen(false); };
+
+  const absWarn = draft.absences.some(a => !a.from || !a.to || a.from > a.to);
 
   return (
     <div style={{ borderRadius:12, overflow:"hidden", border:`1px solid ${C.line}`, background:C.white }}>
@@ -279,6 +293,12 @@ function StaffCard({ person, activities, onSave, onRequestDelete }) {
                     {GROUPS.map(g => <option key={g} value={g}>{g}</option>)}
                   </select>
                 </Field>
+                <Field label="Afkorting in dienstrooster (bv. MJ)">
+                  <input value={draft.initials || ""} onChange={e=>upd("initials",e.target.value.toUpperCase().trim())}
+                    maxLength={6} placeholder="—"
+                    style={{ width:100, borderRadius:6, border:`1px solid ${C.line}`,
+                             padding:"7px 10px", fontSize:13, boxSizing:"border-box" }}/>
+                </Field>
                 <Field label="Contracturen per week">
                   <div style={{ display:"flex", alignItems:"center", gap:8 }}>
                     <input type="number" min={4} max={40} step={4} value={draft.contractHours}
@@ -329,12 +349,15 @@ function StaffCard({ person, activities, onSave, onRequestDelete }) {
 
           <div style={{ display:"flex", alignItems:"center", gap:10, marginTop:20,
                         paddingTop:16, borderTop:`1px solid ${C.line}` }}>
-            <button onClick={save}
+            <button onClick={save} disabled={absWarn}
+              title={absWarn ? "Een vakantie/cursus heeft een ongeldige periode (einddatum vóór begindatum)" : undefined}
               style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:7,
                        padding:"8px 18px", background:C.brand, color:"#fff",
-                       fontWeight:600, fontSize:13, cursor:"pointer", border:"none" }}>
+                       fontWeight:600, fontSize:13, cursor: absWarn ? "not-allowed" : "pointer", border:"none",
+                       opacity: absWarn ? .5 : 1 }}>
               <Check size={14}/> Opslaan
             </button>
+            {absWarn && <span style={{ fontSize:12, color:C.err }}>Controleer de data van vakantie/cursus.</span>}
             <button onClick={discard}
               style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:7,
                        padding:"8px 14px", border:`1px solid ${C.line}`, color:C.sub,
@@ -357,7 +380,7 @@ function StaffCard({ person, activities, onSave, onRequestDelete }) {
 
 function StatBar({ staff }) {
   const counts = Object.fromEntries(ROLES.map(r => [r.id, 0]));
-  staff.forEach(s => counts[s.role]++);
+  staff.forEach(s => { if (s.role in counts) counts[s.role]++; });
   return (
     <div style={{ display:"flex", gap:10, flexWrap:"wrap" }}>
       {ROLES.map(r => (
@@ -365,7 +388,7 @@ function StatBar({ staff }) {
                                   borderRadius:99, padding:"4px 12px",
                                   background:r.color, border:`1px solid ${r.ink}22` }}>
           <span style={{ fontWeight:700, fontSize:14, color:r.ink }}>{counts[r.id]}</span>
-          <span style={{ fontSize:12, color:r.ink }}>{r.label}{counts[r.id]!==1?"s":""}</span>
+          <span style={{ fontSize:12, color:r.ink }}>{counts[r.id]===1 ? r.label : r.plural}</span>
         </div>
       ))}
     </div>
@@ -373,7 +396,7 @@ function StatBar({ staff }) {
 }
 
 export default function Personeel() {
-  const { staff, activities, addStaff, updateStaff, deleteStaff, staffPlanUsage } = useApp();
+  const { staff, activities, addStaff, updateStaff, deleteStaff, staffPlanUsage, dienstWeekday, dienstWeekend } = useApp();
   const [filter, setFilter]   = useState("all");
   const [search, setSearch]   = useState("");
   const [toDelete, setToDelete] = useState(null); // person object
@@ -389,12 +412,15 @@ export default function Personeel() {
     const impacts = [];
     const planned = staffPlanUsage(person.id).length;
     if (planned > 0) impacts.push(`Ingepland in ${planned} dagplanning-cel(len). Die toewijzingen worden verwijderd.`);
+    const wd = Object.values(dienstWeekday).filter(v => v?.staffId === person.id).length;
+    const we = Object.values(dienstWeekend).filter(v => v?.staffId === person.id).length;
+    if (wd + we > 0) impacts.push(`Ingepland voor ${wd} weekdienst- en ${we} weekend-/feestdagdienst-dag(en). Die worden ook verwijderd.`);
     return impacts;
   };
 
   const visible = staff
     .filter(p => filter==="all" || p.role===filter)
-    .filter(p => p.name.toLowerCase().includes(search.toLowerCase()));
+    .filter(p => (p.name || "").toLowerCase().includes(search.toLowerCase()));
 
   return (
     <div style={{ background:C.panel, minHeight:"100%", fontFamily:"ui-sans-serif, system-ui, sans-serif" }}>
@@ -425,7 +451,7 @@ export default function Personeel() {
                          cursor:"pointer", border:"none",
                          background: filter===r.id ? C.brand : "transparent",
                          color: filter===r.id ? "#fff" : C.sub }}>
-                {r.label}{r.id!=="all" && "s"}
+                {r.plural || r.label}
               </button>
             ))}
           </div>

@@ -88,16 +88,23 @@ export default function Urencheck() {
   const weekendDates = [5,6].map(i => addDays(weekStart,i));
   const dutyCount = (sid) => {
     const wd = weekDates.filter(d => dienstWeekday[d]?.staffId === sid).length;
-    const we = weekendDates.filter(d => dienstWeekend[d]?.staffId === sid).length;
+    // weekend + doordeweekse feestdagdienst
+    const we = [...weekDates, ...weekendDates].filter(d => dienstWeekend[d]?.staffId === sid).length;
     return { wd, we };
   };
 
-  const rows = staff.map(s => {
+  /* vakantie/cursus verlaagt het verwachte aantal uren naar rato (1/5 per werkdag) */
+  const absentDays = (s) => weekDates.filter(d =>
+    (s.absences || []).some(a => a.from && a.to && a.from <= d && d <= a.to)).length;
+
+  /* Dienst-artsen staan niet in de dagplanning — die zouden altijd "onderbezet" lijken */
+  const rows = staff.filter(s => s.group !== "Dienst-artsen").map(s => {
     const dd        = workedDagdelen(s.id);
     const planned   = dd * hoursPerDagdeel;
-    const contract  = s.contractHours || 0;
+    const absent    = absentDays(s);
+    const contract  = Math.round((s.contractHours || 0) * (5 - absent) / 5 * 10) / 10;
     const status    = statusOf(planned, contract, hoursPerDagdeel);
-    return { ...s, dd, planned, contract, status, diff: planned - contract, duty: dutyCount(s.id) };
+    return { ...s, dd, planned, contract, absent, status, diff: Math.round((planned - contract) * 10) / 10, duty: dutyCount(s.id) };
   });
 
   const grouped = GROUPS
@@ -108,7 +115,7 @@ export default function Urencheck() {
 
   const totals = {
     planned:  rows.reduce((a,r)=>a+r.planned,0),
-    contract: rows.reduce((a,r)=>a+r.contract,0),
+    contract: Math.round(rows.reduce((a,r)=>a+r.contract,0) * 10) / 10,
     under:    rows.filter(r=>r.status==="under").length,
     over:     rows.filter(r=>r.status==="over").length,
   };
@@ -179,7 +186,7 @@ export default function Urencheck() {
 
         <p style={{ fontSize:11.5, color:C.mute, marginTop:10 }}>
           Gebaseerd op de dagplanning van deze week ({hoursPerDagdeel} u per dagdeel). "Vrij" en "x" tellen als 0 uur.
-          Week- en weekenddiensten zijn hier nog niet meegerekend.
+          Contract wordt verlaagd met 1/5 per werkdag vakantie/cursus. Week- en weekenddiensten tellen niet mee in de uren.
         </p>
       </div>
     </div>
@@ -208,7 +215,10 @@ function Group({ group, members }) {
                 : <span>{r.duty.wd > 0 && `${r.duty.wd}× week`}{r.duty.wd>0 && r.duty.we>0 && " · "}{r.duty.we > 0 && `${r.duty.we}× we`}</span>}
             </td>
             <td style={{ padding:"9px 12px", textAlign:"center", fontSize:13, fontWeight:700, color:C.ink }}>{r.planned} u</td>
-            <td style={{ padding:"9px 12px", textAlign:"center", fontSize:13, color:C.sub }}>{r.contract} u</td>
+            <td style={{ padding:"9px 12px", textAlign:"center", fontSize:13, color:C.sub }}
+                title={r.absent ? `${r.contractHours}u contract, ${r.absent} dag(en) vakantie/cursus` : undefined}>
+              {r.contract} u{r.absent > 0 && <span style={{ fontSize:10.5, color:C.mute }}> ({r.absent}d afw.)</span>}
+            </td>
             <td style={{ padding:"9px 12px", textAlign:"center", fontSize:13, fontWeight:700,
                          color: r.diff===0 ? C.sub : r.diff<0 ? C.warn : C.err }}>
               {r.diff>0?"+":""}{r.diff} u

@@ -1,5 +1,9 @@
 /**
- * AppContext.jsx — v5 — centrale masterdata + planning-state
+ * AppContext.jsx — v6 — centrale masterdata + planning-state
+ *
+ * v6: live synchronisatie via cloudSync.js — wijzigingen van anderen
+ *     verschijnen direct, alleen gewijzigde velden worden opgeslagen en de
+ *     dagplanning staat per week in planweeks/{maandag}.
  *
  * v5: vaardigheden vervallen volledig. Activiteiten worden nu rechtstreeks
  *     aan personeelsleden gekoppeld via staff.activityIds. Een activiteit is
@@ -8,8 +12,9 @@
  *     Week-/weekenddienst zijn nu activiteiten met kind:"dienst".
  */
 
-import { createContext, useContext, useState, useEffect } from "react";
-import { doc, getDoc, setDoc, collection } from "firebase/firestore";
+import { createContext, useContext, useState, useEffect, useRef } from "react";
+import { doc, getDoc, setDoc, collection, onSnapshot, writeBatch, FieldPath, deleteField } from "firebase/firestore";
+import { CloudSync } from "./cloudSync";
 import { db, firebaseReady } from "./firebase";
 
 const uuid  = () => crypto.randomUUID();
@@ -268,7 +273,7 @@ export function buildPersonICS(staffId, staffName, dagplanning, activities, dien
   }
   /* Weekenddienst — hele dag */
   for (const [dateStr, a] of Object.entries(dienstWeekend || {})) {
-    if (a?.staffId === staffId) addAllDay(dateStr, "Weekenddienst", `afdplan-${staffId}-${dateStr}-weekend@afdelingsplan`);
+    if (a?.staffId === staffId) addAllDay(dateStr, a.holiday ? `Feestdagdienst (${a.holiday})` : "Weekenddienst", `afdplan-${staffId}-${dateStr}-weekend@afdelingsplan`);
   }
 
   lines.push("END:VCALENDAR");
@@ -428,6 +433,7 @@ export function AppProvider({ children }) {
     });
     setDienstWeekday(p => { const n={...p}; for (const k of Object.keys(n)) if (n[k]?.staffId===id) delete n[k]; return n; });
     setDienstWeekend(p => { const n={...p}; for (const k of Object.keys(n)) if (n[k]?.staffId===id) delete n[k]; return n; });
+    setFreeDayOverrides(p => { const n={...p}; for (const k of Object.keys(n)) if (k.split("__")[0]===id) delete n[k]; return n; });
   };
 
   /* Dienst week/weekend */
@@ -443,7 +449,8 @@ export function AppProvider({ children }) {
     return `${y}-${m}-${d}`;
   };
   const setWeekendDuty    = (date, val) => setDienstWeekend(p => ({ ...p, [date]: val }));
-  const setWeekendPair    = (date, val) => { const pair=_wePair(date); setDienstWeekend(p => { const n={ ...p, [date]: val }; if (!n[pair]) n[pair] = val; return n; }); };
+  /* partner krijgt dezelfde arts, maar niet de feestdagnaam van deze dag */
+  const setWeekendPair    = (date, val) => { const pair=_wePair(date); setDienstWeekend(p => { const n={ ...p, [date]: val }; if (!n[pair]) { const { holiday, ...rest } = val; n[pair] = rest; } return n; }); };
   const clearWeekendDuty  = (date)      => setDienstWeekend(p => { const n={...p}; delete n[date]; return n; });
   const clearWeekendPair  = (date)      => { const pair=_wePair(date); setDienstWeekend(p => { const n={...p}; delete n[date]; delete n[pair]; return n; }); };
 
@@ -466,68 +473,55 @@ export function AppProvider({ children }) {
   const activityStaff  = (id) => staff.filter(s => s.activityIds?.includes(id));
   const staffPlanUsage = (id) => Object.keys(dagplanning).filter(k => k.split("__")[1]===id);
 
-  /* -- Firestore: laden bij start ---------------------------- */
+  /* -- Firestore: live synchronisatie (zie cloudSync.js) -------
+     Live luisteren naar wijzigingen van anderen; alleen gewijzigde velden
+     opslaan; dagplanning per week in planweeks/{maandag}. */
+  const slices = { staff, activities, dagplanning, notes, dienstWeekday, dienstWeekend,
+                   freeDayOverrides, dienstCarry, solverUrl, requirements };
+  const slicesRef = useRef(slices);
+  slicesRef.current = slices;
+  const syncRef = useRef(null);
   useEffect(() => {
     if (!firebaseReady || !db) { setLoaded(true); return; }
-    (async () => {
-      try {
-        const md = await getDoc(doc(db, "appdata", "masterdata"));
-        if (md.exists()) {
-          const d = md.data();
-          if (d.staff) setStaff(migrateStaff(d.staff));
-          if (d.activities) setActivities(migrateActivities(d.activities));
-        }
-        const pl = await getDoc(doc(db, "appdata", "planning"));
-        if (pl.exists()) {
-          const d = pl.data();
-          setDagplanning(d.dagplanning || {});
-          setNotes(d.notes || {});
-          setDienstWeekday(d.dienstWeekday || {});
-          setDienstWeekend(d.dienstWeekend || {});
-          if (d.dienstCarry) setDienstCarry(d.dienstCarry);
-          setFreeDayOverrides(d.freeDayOverrides || {});
-        }
-        const st = await getDoc(doc(db, "appdata", "settings"));
-        if (st.exists() && st.data().solverUrl) setSolverUrl(st.data().solverUrl);
-        const rq = await getDoc(doc(db, "appdata", "requirements"));
-        if (rq.exists() && rq.data().requirements) setRequirementsState(rq.data().requirements);
-        setCloud("verbonden");
-      } catch (e) {
-        console.error("Laden uit Firestore mislukt:", e);
-        setCloud("fout");
-      } finally {
-        setLoaded(true);
-      }
-    })();
+    const setters = { staff:setStaff, activities:setActivities, dagplanning:setDagplanning, notes:setNotes,
+                      dienstWeekday:setDienstWeekday, dienstWeekend:setDienstWeekend,
+                      freeDayOverrides:setFreeDayOverrides, dienstCarry:setDienstCarry,
+                      solverUrl:setSolverUrl, requirements:setRequirementsState };
+    const sync = new CloudSync(
+      { db, doc, collection, getDoc, onSnapshot, writeBatch, FieldPath, deleteField },
+      {
+        getSlices: () => slicesRef.current,
+        /* ref direct bijwerken, zodat een volgende snapshot vóór de render
+           de juiste lokale waarde ziet; React past fn toe op de echte state */
+        update: (name, fn) => {
+          slicesRef.current = { ...slicesRef.current, [name]: fn(slicesRef.current[name]) };
+          setters[name](fn);
+        },
+        onStatus: setCloud,
+        onLoaded: () => setLoaded(true),
+        seed: { staff:INITIAL_STAFF, activities:INITIAL_ACTIVITIES, dagplanning:INITIAL_DAGPLANNING,
+                notes:INITIAL_NOTES, dienstWeekday:INITIAL_DIENST_WEEKDAY, dienstWeekend:INITIAL_DIENST_WEEKEND,
+                dienstCarry:INITIAL_DIENST_CARRY, freeDayOverrides:{} },
+        migrateStaff, migrateActivities,
+      });
+    syncRef.current = sync;
+    sync.start();
+    /* openstaande wijzigingen nog wegschrijven bij sluiten/wegklikken */
+    const flushNow = () => sync.flush();
+    const onVis = () => { if (document.visibilityState === "hidden") flushNow(); };
+    window.addEventListener("beforeunload", flushNow);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      sync.flush(); sync.stop();
+      window.removeEventListener("beforeunload", flushNow);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, []);
 
-  /* -- Firestore: opslaan bij wijziging (gedebounced) -------- */
-  const save = (id, data) => {
-    if (!firebaseReady || !db) return;
-    setDoc(doc(db, "appdata", id), data)
-      .then(() => setCloud("verbonden"))
-      .catch((e) => { console.error("Opslaan mislukt:", e); setCloud("fout"); });
-  };
   useEffect(() => {
-    if (!loaded || !firebaseReady) return;
-    const t = setTimeout(() => save("masterdata", { staff, activities }), 600);
-    return () => clearTimeout(t);
-  }, [staff, activities, loaded]);
-  useEffect(() => {
-    if (!loaded || !firebaseReady) return;
-    const t = setTimeout(() => save("planning", { dagplanning, notes, dienstWeekday, dienstWeekend, dienstCarry, freeDayOverrides }), 600);
-    return () => clearTimeout(t);
-  }, [dagplanning, notes, dienstWeekday, dienstWeekend, dienstCarry, freeDayOverrides, loaded]);
-  useEffect(() => {
-    if (!loaded || !firebaseReady) return;
-    const t = setTimeout(() => save("settings", { solverUrl }), 600);
-    return () => clearTimeout(t);
-  }, [solverUrl, loaded]);
-  useEffect(() => {
-    if (!loaded || !firebaseReady) return;
-    const t = setTimeout(() => save("requirements", { requirements: requirements }), 600);
-    return () => clearTimeout(t);
-  }, [requirements, loaded]);
+    if (loaded) syncRef.current?.schedule();
+  }, [staff, activities, dagplanning, notes, dienstWeekday, dienstWeekend,
+      freeDayOverrides, dienstCarry, solverUrl, requirements, loaded]);
 
   return (
     <AppContext.Provider value={{
@@ -546,6 +540,8 @@ export function AppProvider({ children }) {
       clearDienstYear,
       publishAgendas, publishStatus,
       loaded, cloud, firebaseReady,
+      /* openstaande wijzigingen direct wegschrijven (bv. vóór uitloggen) */
+      flushCloud: () => syncRef.current?.flush() || Promise.resolve(),
       today,
     }}>
       {children}

@@ -13,7 +13,7 @@
  * - Bijzonderheden: vrije notities per week
  */
 
-import { useState, useEffect, Fragment } from "react";
+import { useState, useEffect, useRef, Fragment } from "react";
 import {
   CalendarDays, ChevronLeft, ChevronRight, Bot, Hand, Upload,
   AlertTriangle, X, Plus, Trash2, StickyNote, Sun, Sunset,
@@ -254,8 +254,11 @@ function Notes({ weekKey }) {
 export default function DagPlanning() {
   const { staff, activities, dagplanning, setDagAssign, clearDagAssign,
           requirements, solverUrl, poliReqs, setReturnedReqs, setPoliReqs,
-          freeDayOverrides, setFreeDayOverride, clearFreeDayOverride } = useApp();
+          freeDayOverrides, setFreeDayOverride, clearFreeDayOverride, loaded } = useApp();
   const [weekStart, setWeekStart] = useState(mondayOf(iso(new Date())));
+  const headRow1 = useRef(null);
+  const [headH, setHeadH] = useState(40);
+  useEffect(() => { if (headRow1.current) setHeadH(headRow1.current.offsetHeight); });
   const [collapsed, setCollapsed] = useState({});
   const toggleGroup = (g) => setCollapsed(p => ({ ...p, [g]: !p[g] }));
   const [drag,      setDrag]      = useState(null);
@@ -291,19 +294,28 @@ export default function DagPlanning() {
       );
       const weekRequirements = {};
       for (const date of weekDates) {
-        weekRequirements[date] = requirements[date] || { AM: [], PM: [] };
+        const r = requirements[date] || {};
+        weekRequirements[date] = { AM: [...(r.AM || [])], PM: [...(r.PM || [])] };
       }
 
-      /* Punt 1: een VRIJ-cel telt als harde onbeschikbaarheid, ongeacht of
-         hij handmatig of automatisch is gezet. Verzamel per arts de
-         {date, period}-combinaties met VRIJ en stuur die als manualOff mee. */
+      /* Bezette dagdelen van deze week. Alles wat er al staat en NIET een
+         automatisch arts-blok is (dat wordt opnieuw berekend), maakt de arts
+         onbeschikbaar voor dat dagdeel: VRIJ-cel, "niet werkzaam", een
+         andere activiteit of een handmatig/geïmporteerd OK/PBK/Poli-blok.
+         Een handmatig OK/PBK-blok vervult bovendien al één vereiste. */
+      const artsActIds = new Set(Object.values(REQUIREMENT_ACT_MAP));
+      const typeByAct  = Object.fromEntries(Object.entries(REQUIREMENT_ACT_MAP).map(([t, a]) => [a, t]));
+      const isRegenerated = (v) => v?.source === "auto" && artsActIds.has(v.activityId);
       const manualOff = {};
       for (const [key, val] of Object.entries(dagplanning)) {
-        if (val?.activityId !== "VRIJ") continue;
+        if (!val?.activityId || isRegenerated(val)) continue;
         const [wkMon, sid, dayIdxStr, period] = key.split("__");
         if (wkMon !== weekStart) continue;
         const date = addDays(wkMon, parseInt(dayIdxStr));
         (manualOff[sid] ||= []).push({ date, period });
+        const t = typeByAct[val.activityId];
+        const list = weekRequirements[date]?.[period];
+        if (t && list) { const i = list.indexOf(t); if (i >= 0) list.splice(i, 1); }
       }
       for (const d of eligibleDocs) d.manualOff = manualOff[d.id] || [];
 
@@ -320,13 +332,15 @@ export default function DagPlanning() {
       }
       for (const d of eligibleDocs) d.availableOverride = availableOverride[d.id] || [];
 
+      /* jaar-saldo: alles van dit jaar BEHALVE de automatische arts-blokken
+         van deze week (die worden opnieuw berekend en zouden anders dubbel tellen) */
       const yr = new Date().getFullYear();
-      const artsActIds = new Set(Object.values(REQUIREMENT_ACT_MAP));
       const priorTotals = {};
       for (const [key, val] of Object.entries(dagplanning)) {
         if (!artsActIds.has(val?.activityId)) continue;
         const parts = key.split("__");
         if (parts.length < 4) continue;
+        if (parts[0] === weekStart && isRegenerated(val)) continue;
         const date = addDays(parts[0], parseInt(parts[2]));
         if (!date.startsWith(String(yr))) continue;
         const sid = parts[1];
@@ -342,6 +356,11 @@ export default function DagPlanning() {
       if (!resp.ok) throw new Error("HTTP " + resp.status);
       const data = await resp.json();
 
+      /* eerst de oude automatische arts-blokken van deze week weghalen, anders
+         blijft een vorige uitkomst naast de nieuwe staan (dubbele OK's) */
+      for (const [key, val] of Object.entries(dagplanning)) {
+        if (key.startsWith(weekStart + "__") && isRegenerated(val)) clearDagAssign(key);
+      }
       /* schrijf toewijzingen terug; overschrijf alleen lege of auto-cellen.
          slotKey = "<date>__<period>__<type>__<i>" */
       for (const [slotKey, staffId] of Object.entries(data.assignments)) {
@@ -353,7 +372,7 @@ export default function DagPlanning() {
         const dayIdx = (new Date(dateStr + "T00:00:00").getDay() + 6) % 7;
         const k      = `${wkMon}__${staffId}__${dayIdx}__${period}`;
         const existing = dagplanning[k];
-        if (!existing || existing.source === "auto") {
+        if (!existing || isRegenerated(existing)) {
           setDagAssign(k, { activityId: actId, source: "auto" });
         }
       }
@@ -426,6 +445,7 @@ export default function DagPlanning() {
     return n;
   }, 0);
   useEffect(() => {
+    if (!loaded) return;   // pas na het laden uit de cloud, anders werkt dit op demo-data
     staff.forEach(s => {
       for (let dayIdx = 0; dayIdx < 5; dayIdx++) {
         const dateStr = addDays(weekStart, dayIdx);
@@ -444,7 +464,7 @@ export default function DagPlanning() {
         });
       }
     });
-  }, [weekStart, staff]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [weekStart, staff, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   const weekKey = weekStart;
   const dateOf  = (dayIdx) => addDays(weekStart, dayIdx);
   const keyOf   = (sid, dayIdx, period) => `${weekKey}__${sid}__${dayIdx}__${period}`;
@@ -584,17 +604,17 @@ export default function DagPlanning() {
         </div>
 
         {/* grid */}
-        <div style={{ overflowX:"auto", borderRadius:12, border:`1px solid ${C.line}`, background:C.white }}>
+        <div style={{ overflow:"auto", maxHeight:"calc(100vh - 150px)", borderRadius:12, border:`1px solid ${C.line}`, background:C.white }}>
           <table style={{ borderCollapse:"separate", borderSpacing:0, minWidth:912, width:"100%", tableLayout:"fixed" }}>
             <thead>
               {/* dagen */}
-              <tr>
-                <th rowSpan={2} style={{ ...stickyName, ...thBase, zIndex:3, textAlign:"left",
+              <tr ref={headRow1}>
+                <th rowSpan={2} style={{ ...stickyName, ...thBase, position:"sticky", top:0, zIndex:6, textAlign:"left",
                                          padding:"5px 12px", verticalAlign:"bottom" }}>
                   Medewerker
                 </th>
                 {DAYS.map((d,i) => (
-                  <th key={d} colSpan={2} style={{ ...thBase, textAlign:"center", padding:"4px 4px",
+                  <th key={d} colSpan={2} style={{ ...thBase, ...stickyHead(0), textAlign:"center", padding:"4px 4px",
                                                    borderLeft:`2.5px solid ${C.line}` }}>
                     <div style={{ fontWeight:700, fontSize:12.5, color:C.ink }}>{d}</div>
                     <div style={{ fontSize:10.5, color:C.mute }}>{fmtShort(dateOf(i))}</div>
@@ -609,7 +629,7 @@ export default function DagPlanning() {
                   const nPoli   = poliReqs[date]?.[p] || 0;
                   for (let q=0; q<nPoli; q++) reqs.push("Poli");
                   return (
-                    <th key={d+p} style={{ ...thBase, padding:"2px 4px", fontSize:10, color:C.sub,
+                    <th key={d+p} style={{ ...thBase, ...stickyHead(headH), padding:"2px 4px", fontSize:10, color:C.sub,
                                            verticalAlign:"top",
                                            borderLeft: p==="AM" ? `2.5px solid ${C.line}` : "none" }}>
                       <span style={{ display:"inline-flex", alignItems:"center", gap:2 }}>
@@ -733,5 +753,6 @@ const navBtn = {
   width:34, height:34, borderRadius:8, border:`1px solid ${C.line}`,
   background:C.white, color:C.sub, cursor:"pointer",
 };
+const stickyHead = (top) => ({ position:"sticky", top, zIndex:5 });
 const thBase = { background:C.panel, borderBottom:`1px solid ${C.line}` };
 const stickyName = { position:"sticky", left:0, background:C.white, zIndex:2, width:155, minWidth:155, borderRight:`2px solid ${C.line}` };

@@ -7,7 +7,7 @@
  *     (dag of dienst). De koppel-telling is read-only.
  */
 
-import { useState, Fragment } from "react";
+import { useState, useEffect, Fragment } from "react";
 import {
   Settings, Plus, Pencil, Trash2, Check, X,
   CalendarClock, Sun, Sunset, Users, Upload, FileText, AlertCircle, CheckCircle2,
@@ -33,7 +33,7 @@ const KINDS = [
    ================================================================ */
 
 const emptyActivity = (colorIdx) => ({
-  label:"", code:"", cat:"Klinisch", kind:"dag",
+  label:"", code:"", cat:"Huidtherapeut", kind:"dag",
   periods:["AM","PM"], colorIdx, fromImport:false, demand:1,
 });
 
@@ -97,6 +97,8 @@ function ActivityCard({ activity, linkedStaff, onSave, onDelete }) {
   const [open,  setOpen]  = useState(false);
   const [draft, setDraft] = useState(activity);
   const [dirty, setDirty] = useState(false);
+  /* wijziging van elders (live sync) overnemen zolang je hier niet bewerkt */
+  useEffect(() => { if (!dirty) setDraft(activity); }, [activity]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const upd    = (f,v) => { setDraft(d => ({...d,[f]:v})); setDirty(true); };
   const save   = () => { onSave(draft); setDirty(false); setOpen(false); };
@@ -285,7 +287,23 @@ export default function Admin() {
       const resp = await fetch(solverUrl.trim().replace(/\/$/, "") + "/parse-requirements", { method:"POST", body:fd });
       if (!resp.ok) throw new Error("HTTP " + resp.status);
       const data = await resp.json();
-      setRequirements(data.requirements);
+      /* Samenvoegen: alleen het geïmporteerde type (OK en/of PBK) vanaf deze
+         week vervangen. Zo wist een losse OK-import niet de PBK-vereisten,
+         en blijft de historie van eerdere weken staan. */
+      const types = new Set([okFile && "OK", pbkFile && "PBK"].filter(Boolean));
+      const d0 = new Date(); d0.setDate(d0.getDate() - ((d0.getDay() + 6) % 7));
+      const from = `${d0.getFullYear()}-${String(d0.getMonth()+1).padStart(2,"0")}-${String(d0.getDate()).padStart(2,"0")}`;
+      const merged = {};
+      for (const [date, per] of Object.entries(requirements)) {
+        const keep = (list) => date >= from ? (list || []).filter(t => !types.has(t)) : [...(list || [])];
+        merged[date] = { AM: keep(per.AM), PM: keep(per.PM) };
+      }
+      for (const [date, per] of Object.entries(data.requirements)) {
+        const cur = merged[date] || { AM: [], PM: [] };
+        merged[date] = { AM: [...cur.AM, ...(per.AM || [])], PM: [...cur.PM, ...(per.PM || [])] };
+      }
+      for (const [date, per] of Object.entries(merged)) if (!per.AM.length && !per.PM.length) delete merged[date];
+      setRequirements(merged);
       setImportStatus("ok");
       setImportMsg(`${data.count} vereisten geïmporteerd over ${Object.keys(data.requirements).length} datums.`);
     } catch (e) {
@@ -367,7 +385,7 @@ export default function Admin() {
                     onChange={e => setPbkFile(e.target.files?.[0] || null)}/>
                 </label>
               </FormField>
-              <Btn primary onClick={handleImport} style={{ marginBottom:2 }}>
+              <Btn primary onClick={importStatus === "busy" ? undefined : handleImport} style={{ marginBottom:2, opacity: importStatus === "busy" ? .6 : 1 }}>
                 {importStatus === "busy"
                   ? "Bezig…"
                   : <><Upload size={13}/> Verwerken &amp; importeren</>}
@@ -530,7 +548,8 @@ export default function Admin() {
                   return new Date(dateStr + "T00:00:00").getDay();
                 };
                 const wdAnomaly = (d) => { const n=dow(d); return n===-1 || n===0 || n===6; };
-                const weAnomaly = (d) => { const n=dow(d); return n===-1 || (n>=1 && n<=5); };
+                /* een doordeweekse feestdagdienst staat terecht in de weekendlijst */
+                const weAnomaly = (d) => { const n=dow(d); return n===-1 || (n>=1 && n<=5 && !dienstWeekend[d]?.holiday); };
                 const wdAnomalyCount = wdRows.filter(([d]) => wdAnomaly(d)).length;
                 const weAnomalyCount = weRows.filter(([d]) => weAnomaly(d)).length;
                 return (
@@ -703,8 +722,10 @@ export default function Admin() {
             <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12.5, marginBottom:16 }}>
               <tbody>
                 {[
-                  ["Vaste vrije dag / om-de-week vrij", "Nooit ingepland, ongeacht dekking."],
-                  ["VRIJ-cel (handmatig of automatisch)", "Telt even zwaar als een vaste vrije dag — geen onderscheid in bron."],
+                  ["Vaste vrije dag / om-de-week vrij", "Nooit ingepland in de dagplanning. Weekdienst: alleen als laatste redmiddel, als alle anderen op vakantie of vrij zijn."],
+                  ["VRIJ-cel (handmatig of automatisch)", "Telt even zwaar als een vaste vrije dag, per dagdeel — geen onderscheid in bron."],
+                  ["Al ingevulde cel", "Een handmatige of andere activiteit in de dagplanning maakt de arts bezet voor dat dagdeel; een handmatig OK/PBK-blok telt als vervulde vereiste."],
+                  ["Doordeweekse feestdag", "Feestdagdienst (via weekendlijst) vervangt de weekdienst; de solver plant die dag geen weekdienst."],
                   ["Afwezigheid (vakantie/scholing)", "Nooit ingepland tijdens de periode."],
                   ["Activiteit-koppeling", "Iemand met specifieke koppelingen mag alleen die activiteiten doen."],
                   ["Bij tekort: PBK eerst terug, dan OK", "Poli wordt nooit teruggegeven — dat is de restcapaciteit."],
@@ -729,6 +750,7 @@ export default function Admin() {
               <tbody>
                 {[
                   ["Dekking (partial coverage)", "Straf per onvervulde vereiste — domineert alles.", "1000 / slot"],
+                  ["Weekdienst op vaste vrije dag", "Alleen als niemand anders kan; vakantie/cursus blijft hard uitgesloten.", "500"],
                   ["OK ochtend+middag → 1 persoon", "Boven fairness, dwingt de koppeling af.", "15"],
                   ["OK-verdeling binnen de week", "Voorkomt scheve OK-verdeling die jaar-fairness kan maskeren.", "12"],
                   ["Eerlijke verdeling (fairness)", "Spreiding van totale belasting over het jaar, incl. carry-in.", "10"],

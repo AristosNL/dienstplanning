@@ -39,11 +39,14 @@ function mondayOf(s){const d=new Date(s+"T00:00:00");const wd=(d.getDay()+6)%7;d
 function isoWeek(s){const d=new Date(s+"T00:00:00"),t=new Date(d.valueOf());const n=(d.getDay()+6)%7;t.setDate(t.getDate()-n+3);const f=new Date(t.getFullYear(),0,4);return 1+Math.round(((t-f)/86400000-3+((f.getDay()+6)%7))/7);}
 
 export default function Dashboard() {
-  const { staff, activities, dagplanning, dienstWeekday } = useApp();
+  const { staff, activities, dagplanning, dienstWeekday, dienstWeekend } = useApp();
   const [weekStart, setWeekStart] = useState(mondayOf(iso(new Date())));
   const [mode, setMode] = useState("staff"); // staff | activity
-  const [selStaff, setSelStaff] = useState(staff[0]?.id || "");
-  const [selAct, setSelAct]     = useState(activities[0]?.id || "");
+  const [selStaffRaw, setSelStaff] = useState("");
+  const [selActRaw, setSelAct]     = useState("");
+  /* na laden uit de cloud kunnen de id's anders zijn dan bij de eerste render */
+  const selStaff = staff.some(s => s.id === selStaffRaw) ? selStaffRaw : (staff[0]?.id || "");
+  const selAct   = activities.some(a => a.id === selActRaw) ? selActRaw : (activities[0]?.id || "");
 
   const weekKey = weekStart;
   const actById = Object.fromEntries(activities.map(a => [a.id, a]));
@@ -107,25 +110,33 @@ export default function Dashboard() {
     if (!w) return;
     w.document.write(buildPrintHTML());
     w.document.close();
-    w.onload = () => { w.focus(); w.print(); };
+    /* onload vuurt niet betrouwbaar na document.write — kort wachten werkt overal */
+    setTimeout(() => { w.focus(); w.print(); }, 300);
   };
 
   const exportJPEG = async () => {
     // html2canvas dynamisch laden (houdt de bundle schoon)
-    if (!window.html2canvas) {
-      await new Promise((res, rej) => {
-        const s = document.createElement("script");
-        s.src = "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
-        s.onload = res; s.onerror = rej; document.head.appendChild(s);
-      });
+    let holder = null, canvas;
+    try {
+      if (!window.html2canvas) {
+        await new Promise((res, rej) => {
+          const s = document.createElement("script");
+          s.src = "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
+          s.onload = res; s.onerror = rej; document.head.appendChild(s);
+        });
+      }
+      holder = document.createElement("div");
+      holder.style.cssText = "position:fixed;left:-9999px;top:0;width:1100px;background:#fff";
+      holder.innerHTML = buildPrintHTML().replace(/<!doctype[\s\S]*?<body>/i,"").replace("</body></html>","");
+      document.body.appendChild(holder);
+      canvas = await window.html2canvas(holder, { scale:2, backgroundColor:"#fff" });
+    } catch (e) {
+      console.error("JPEG-export mislukt:", e);
+      alert("JPEG maken lukte niet (geen internetverbinding?). Gebruik PDF / print.");
+      return;
+    } finally {
+      if (holder?.parentNode) holder.parentNode.removeChild(holder);
     }
-    const holder = document.createElement("div");
-    holder.style.cssText = "position:fixed;left:-9999px;top:0;width:1100px;background:#fff";
-    holder.innerHTML = buildPrintHTML().replace(/<!doctype[\s\S]*?<body>/i,"").replace("</body></html>","");
-    document.body.appendChild(holder);
-    const canvas = await window.html2canvas(holder, { scale:2, backgroundColor:"#fff" });
-    document.body.removeChild(holder);
-    const weekNo = fmtNL(weekStart);
     const link = document.createElement("a");
     link.download = `dagplanning_${weekStart}.jpg`;
     link.href = canvas.toDataURL("image/jpeg", 0.92);
@@ -269,10 +280,19 @@ export default function Dashboard() {
                     <Stethoscope size={12}/> Weekdienst
                   </div>
                 )}
+                {mode==="staff" && dienstWeekend[addDays(weekStart,dayIdx)]?.staffId === selStaff && (
+                  <div style={{ display:"flex", alignItems:"center", gap:5, marginTop:2,
+                                background:"#ede9fe", color:"#6d28d9", border:"1px solid #ddd6fe",
+                                borderRadius:6, padding:"3px 8px", fontSize:11, fontWeight:700 }}>
+                    <Stethoscope size={12}/> {dienstWeekend[addDays(weekStart,dayIdx)].holiday || "Feestdag"}dienst
+                  </div>
+                )}
               </div>
             </div>
           ))}
         </div>
+
+        <YearAbsence staff={staff}/>
 
         {/* fairness OK / PBK — beide apart, per arts over het huidige jaar */}
         {artsen.length > 0 && (
@@ -380,3 +400,110 @@ const navBtn = {
   width:34, height:34, borderRadius:8, border:`1px solid ${C.line}`,
   background:C.white, color:C.sub, cursor:"pointer",
 };
+
+
+/* ── Jaaroverzicht vakantie / cursus: medewerkers × ISO-weken ───────── */
+const ABS_COL = { vakantie:{ bg:"#93c5fd", ink:"#1e40af", lbl:"Vakantie" },
+                  cursus:  { bg:"#fde047", ink:"#854d0e", lbl:"Cursus" } };
+
+function YearAbsence({ staff }) {
+  const [year, setYear] = useState(new Date().getFullYear());
+  const [grp, setGrp]   = useState("Alle");
+  const groups = ["Alle", ...GROUPS.filter(g => staff.some(s => s.group === g))];
+
+  // alle ISO-weken (maandagen) die in dit jaar vallen
+  const weeks = [];
+  let m = new Date(year, 0, 1);
+  m.setDate(m.getDate() - ((m.getDay() + 6) % 7));
+  while (m.getFullYear() <= year) {
+    const wk = new Date(m); weeks.push(wk);
+    m = new Date(m); m.setDate(m.getDate() + 7);
+    if (m.getFullYear() > year && m.getDate() > 7) break;
+  }
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+
+  const rows = staff.filter(s => grp === "Alle" || s.group === grp).map(s => {
+    const tot = { vakantie:0, cursus:0 };
+    const cells = weeks.map(mon => {
+      const cnt = { vakantie:0, cursus:0 };
+      for (let i = 0; i < 5; i++) {
+        const d = new Date(mon); d.setDate(d.getDate() + i);
+        if (d.getFullYear() !== year) continue;
+        const key = ymd(d);
+        const ab = (s.absences || []).find(a => a.from && a.to && a.from <= key && key <= a.to);
+        if (ab) { const t = ab.type === "cursus" ? "cursus" : "vakantie"; cnt[t]++; tot[t]++; }
+      }
+      const n = cnt.vakantie + cnt.cursus;
+      if (!n) return null;
+      return { type: cnt.cursus > cnt.vakantie ? "cursus" : "vakantie", n, cnt, mon };
+    });
+    return { s, cells, tot };
+  });
+
+  // aantal artsen/medewerkers tegelijk weg per week (voor de onderste rij)
+  const perWeek = weeks.map((_, wi) => rows.filter(r => r.cells[wi]).length);
+  const maxAway = Math.max(0, ...perWeek);
+  const fmt = (d) => `${d.getDate()}-${d.getMonth()+1}`;
+
+  return (
+    <div style={{ marginTop:20 }}>
+      <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap", marginBottom:4 }}>
+        <h2 style={{ fontWeight:700, fontSize:15, color:C.ink, margin:0 }}>Jaaroverzicht vakantie / cursus · {year}</h2>
+        <button onClick={() => setYear(y => y-1)} style={navBtn}><ChevronLeft size={14}/></button>
+        <button onClick={() => setYear(y => y+1)} style={navBtn}><ChevronRight size={14}/></button>
+        <select value={grp} onChange={e => setGrp(e.target.value)}
+          style={{ border:`1px solid ${C.line}`, borderRadius:6, padding:"3px 8px", fontSize:12, color:C.ink, background:"#fff" }}>
+          {groups.map(g => <option key={g}>{g}</option>)}
+        </select>
+        <span style={{ display:"inline-flex", gap:10, fontSize:11, color:C.sub, marginLeft:"auto" }}>
+          {Object.values(ABS_COL).map(c => (
+            <span key={c.lbl} style={{ display:"inline-flex", alignItems:"center", gap:4 }}>
+              <span style={{ width:10, height:10, borderRadius:2, background:c.bg, border:`1px solid ${c.ink}` }}/>{c.lbl}
+            </span>
+          ))}
+        </span>
+      </div>
+      <p style={{ color:C.mute, fontSize:12, margin:"0 0 10px" }}>
+        Per ISO-week; hoe voller de kleur, hoe meer werkdagen die week. Totalen in werkdagen (ma–vr).
+      </p>
+      <div style={{ overflowX:"auto", border:`1px solid ${C.line}`, borderRadius:12, background:"#fff" }}>
+        <table style={{ borderCollapse:"separate", borderSpacing:0, fontSize:11, minWidth:900, width:"100%" }}>
+          <thead>
+            <tr>
+              <th style={{ ...yth, textAlign:"left", position:"sticky", left:0, zIndex:2, minWidth:120 }}>Medewerker</th>
+              {weeks.map(w => <th key={+w} style={{ ...yth, padding:"3px 0", fontWeight:500, color:C.mute, fontSize:9.5 }}>{isoWeek(ymd(new Date(w.getFullYear(), w.getMonth(), w.getDate()+3)))}</th>)}
+              <th style={{ ...yth, color:"#1e40af" }}>Vak.</th>
+              <th style={{ ...yth, color:"#854d0e" }}>Curs.</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ s, cells, tot }) => (
+              <tr key={s.id}>
+                <td style={{ padding:"4px 10px", fontWeight:600, color:C.ink, whiteSpace:"nowrap", position:"sticky", left:0,
+                             background:"#fff", borderBottom:`1px solid ${C.lineLt}`, borderRight:`1px solid ${C.line}` }}>{s.name}</td>
+                {cells.map((c, i) => (
+                  <td key={i} style={{ padding:0, borderBottom:`1px solid ${C.lineLt}`, borderLeft:`1px solid ${C.lineLt}`, height:22 }}
+                      title={c ? `${ABS_COL[c.type].lbl}: ${c.n} werkdag(en), week van ${fmt(c.mon)}` : ""}>
+                    {c && <div style={{ height:"100%", background:ABS_COL[c.type].bg, opacity:.35 + .65*c.n/5 }}/>}
+                  </td>
+                ))}
+                <td style={{ ...ytot, color:"#1e40af" }}>{tot.vakantie || ""}</td>
+                <td style={{ ...ytot, color:"#854d0e" }}>{tot.cursus || ""}</td>
+              </tr>
+            ))}
+            <tr>
+              <td style={{ padding:"4px 10px", fontWeight:700, color:C.sub, position:"sticky", left:0, background:C.panel }}>Tegelijk weg</td>
+              {perWeek.map((n, i) => (
+                <td key={i} style={{ textAlign:"center", background: n && n === maxAway && n > 1 ? "#fee2e2" : C.panel,
+                                     color: n ? C.ink : C.mute, fontWeight:600, fontSize:10 }}>{n || ""}</td>
+              ))}
+              <td style={{ background:C.panel }}/><td style={{ background:C.panel }}/>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+const yth = { background:C.panel, borderBottom:`1px solid ${C.line}`, padding:"5px 6px", fontSize:11, fontWeight:700, color:C.sub };
+const ytot = { textAlign:"center", fontWeight:700, padding:"0 8px", borderBottom:`1px solid ${C.lineLt}`, borderLeft:`1px solid ${C.line}` };

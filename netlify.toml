@@ -9,5 +9,12 @@
   publish = "dist"
   functions = "netlify/functions"
 
+# Interne tool: extra laag bovenop robots.txt + de noindex-meta-tag in
+# index.html. Deze header werkt ook los van HTML (bijv. voor de .ics-links).
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+
 # Geen [[redirects]] nodig: agenda.mjs bindt zichzelf aan /agenda/:slug.ics
 # via `export const config = { path: ... }`.

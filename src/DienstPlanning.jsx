@@ -13,6 +13,7 @@ import { BarChart, Bar, XAxis, YAxis, Cell, ResponsiveContainer, ReferenceLine, 
 import { Bot, Hand, Upload, Scale, RotateCcw, X, Play, Loader2, AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { useApp, ACTIVITY_COLORS, ACT_WEEKDAY, ACT_WEEKEND } from "./AppContext";
 
+import WeekendImport from "./WeekendImport";
 import C from "./tokens";
 const BRAND=C.brand, BRAND_DK=C.brandDk, INK=C.ink, MUTE=C.mute, LINE=C.line, PANEL=C.panel;
 const WD = ["ma","di","wo","do","vr"];
@@ -75,7 +76,7 @@ function exportICS(weekStarts, dienstWeekday, dienstWeekend, nameById) {
     lines.push(`UID:afdplan-${dateStr}-${summary.replace(/\s+/g, "")}@afdelingsplan`);
     lines.push(`DTSTART;VALUE=DATE:${start}`);
     lines.push(`DTEND;VALUE=DATE:${end}`);
-    lines.push(`SUMMARY:${summary}`);
+    lines.push(`SUMMARY:${summary.replace(/[\\,;]/g, m => "\\" + m).replace(/\r?\n/g, " ")}`);
     lines.push("END:VEVENT");
   };
 
@@ -85,10 +86,10 @@ function exportICS(weekStarts, dienstWeekday, dienstWeekend, nameById) {
       const a = dienstWeekday[date];
       if (a) addEvent(date, `Weekdienst: ${nameById[a.staffId] || a.staffId}`);
     }
-    for (const off of [5, 6]) {
+    for (let off = 0; off < 7; off++) {
       const date = addDays(wkStart, off);
       const a = dienstWeekend[date];
-      if (a) addEvent(date, `Weekenddienst: ${nameById[a.staffId] || a.staffId}`);
+      if (a) addEvent(date, `${a.holiday ? `Feestdagdienst (${a.holiday})` : "Weekenddienst"}: ${nameById[a.staffId] || a.staffId}`);
     }
   }
 
@@ -109,10 +110,11 @@ export default function DienstPlanning() {
   const {
     staff, dienstWeekday, dienstWeekend, dienstCarry,
     setWeekdayDuty, clearWeekdayDuty,
-    setWeekendPair, clearWeekendPair, clearWeekendDuty, weekdayDutyCount, weekendDutyCount,
+    setWeekendPair, clearWeekendPair, clearWeekendDuty, setWeekendDuty, weekdayDutyCount, weekendDutyCount,
     solverUrl, setSolverUrl,
   } = useApp();
   const [dragId, setDragId] = useState(null);
+  const [showImport, setShowImport] = useState(false);
   const [solveStatus, setSolveStatus] = useState(null); // {state, msg}
   const [startWeek, setStartWeek] = useState(mondayOf(localToday()));
   const [weeks, setWeeks] = useState(4);
@@ -137,37 +139,72 @@ export default function DienstPlanning() {
 
   const onDropWeekend = (date) => {
     if (!dragId) return;
-    setWeekendPair(date, { staffId: dragId, source: "manual" });
+    const hol = dienstWeekend[date]?.holiday;
+    setWeekendPair(date, { staffId: dragId, source: "manual", ...(hol ? { holiday: hol } : {}) });
     setDragId(null);
   };
+  const onDropHoliday = (date) => {
+    if (!dragId) return;
+    setWeekendDuty(date, { ...dienstWeekend[date], staffId: dragId, source: "manual" });
+    setDragId(null);
+  };
+  /* doordeweekse feestdagdiensten (in dienstWeekend op ma–vr) per week */
+  const weekdayHolidays = (start) => [0,1,2,3,4].map(i => addDays(start, i)).filter(d => dienstWeekend[d]);
   const onDropWeekday = (date) => {
     if (!dragId) return;
     setWeekdayDuty(date, { staffId: dragId, source: "manual" });
     setDragId(null);
   };
-  const clearWeekend  = () => weekStarts.forEach(s => clearWeekendPair(addDays(s, 5)));
+  const clearWeekend  = () => weekStarts.forEach(s => {
+    clearWeekendPair(addDays(s, 5));
+    for (let i = 0; i < 5; i++) if (dienstWeekend[addDays(s, i)]) clearWeekendDuty(addDays(s, i));
+  });
   const clearWeekday  = () => weekStarts.forEach(st => { for (let i=0;i<5;i++) clearWeekdayDuty(addDays(st, i)); });
 
   const generateWeekday = async () => {
     if (!solverUrl.trim()) { setSolveStatus({ state:"err", msg:"Vul eerst de solver-URL in." }); return; }
     setSolveStatus({ state:"busy", msg:"Bezig met berekenen…" });
     try {
+      /* datums in het zichtbare venster */
+      const windowDates = new Set(weekStarts.flatMap(st => [0,1,2,3,4].map(i => addDays(st, i))));
+      /* jaar-saldo: carry-in + weekdiensten van dit jaar buiten het venster,
+         anders begint elke 4-weken-berekening weer op nul */
+      const yr = startWeek.slice(0, 4);
+      const doneThisYear = {};
+      for (const [d, v] of Object.entries(dienstWeekday)) {
+        if (!v?.staffId || windowDates.has(d) || !d.startsWith(yr)) continue;
+        doneThisYear[v.staffId] = (doneThisYear[v.staffId] || 0) + 1;
+      }
       const doctors = weekdayDocs.map(s => ({
         id: s.id,
-        carryIn: dienstCarry.weekday[s.id] || 0,
+        carryIn: (dienstCarry.weekday?.[s.id] || 0) + (doneThisYear[s.id] || 0),
         fixedOff: s.fixedOff || [],
         preferOff: s.preferOff || [],
+        biweeklyOff: s.biweeklyOff || [],
         absences: (s.absences || []).map(a => ({ from:a.from, to:a.to, type:a.type })),
       }));
-      const body = { start: startWeek, weeks, doctors };
+      /* handmatige weekdiensten blijven staan; doordeweekse feestdag = geen weekdienst */
+      const fixed = {};
+      for (const d of windowDates) {
+        const v = dienstWeekday[d];
+        if (v?.staffId && v.source !== "auto" && weekdayDocs.some(s => s.id === v.staffId)) fixed[d] = v.staffId;
+      }
+      const skipDates = [...windowDates].filter(d => dienstWeekend[d]);
+      const body = { start: startWeek, weeks, doctors, fixed, skipDates };
       const resp = await fetch(solverUrl.trim().replace(/\/$/, "") + "/solve-weekday", {
         method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(body),
       });
       if (!resp.ok) throw new Error("HTTP " + resp.status);
       const data = await resp.json();
       if (!data.feasible) { setSolveStatus({ state:"err", msg:`Geen oplossing mogelijk (${data.status}).` }); return; }
-      weekStarts.forEach(st => { for (let i=0;i<5;i++) clearWeekdayDuty(addDays(st, i)); });
-      Object.entries(data.assignments).forEach(([date, sid]) => setWeekdayDuty(date, { staffId:sid, source:"auto" }));
+      /* alleen automatische dagen vervangen; handmatige blijven, feestdagen worden leeg */
+      for (const d of windowDates) {
+        if (fixed[d]) continue;
+        if (dienstWeekday[d]) clearWeekdayDuty(d);
+      }
+      Object.entries(data.assignments)
+        .filter(([date]) => !dienstWeekend[date] && !fixed[date])
+        .forEach(([date, sid]) => setWeekdayDuty(date, { staffId:sid, source:"auto" }));
       setSolveStatus({ state:"ok", msg:`Berekend — status ${data.status}.` });
     } catch (e) {
       setSolveStatus({ state:"err", msg:"Kon de solver niet bereiken. Draait de service en klopt de URL?" });
@@ -294,7 +331,7 @@ export default function DienstPlanning() {
             )}
           </div>
           <div style={{ overflowX:"auto" }}>
-            <table style={{ width:"100%", borderCollapse:"collapse", minWidth:560 }}>
+            <table style={{ width:"100%", borderCollapse:"collapse", minWidth:560, tableLayout:"fixed" }}>
               <thead>
                 <tr style={{ borderBottom:`1px solid ${LINE}` }}>
                   <Th w={96}>week</Th>{WD.map(d => <Th key={d}>{d}</Th>)}
@@ -310,8 +347,17 @@ export default function DienstPlanning() {
                       const date = addDays(start, i);
                       const a = dienstWeekday[date];
                       const c = a ? (colorById[a.staffId] || ACTIVITY_COLORS[9]) : null;
+                      const hol = dienstWeekend[date];
                       return (
                         <td key={i} style={{ padding:4 }}>
+                          {hol && (
+                            <div title="Feestdagdienst (telt als weekenddienst)"
+                              style={{ fontSize:10.5, fontWeight:600, color:"#6d28d9", background:"#ede9fe",
+                                       borderRadius:5, padding:"2px 6px", marginBottom:3, textAlign:"center",
+                                       whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>
+                              {hol.holiday || "Feestdag"} · {nameById[hol.staffId] || hol.staffId}
+                            </div>
+                          )}
                           <div onDragOver={e=>e.preventDefault()} onDrop={()=>onDropWeekday(date)}
                                style={{ borderRadius:6, minHeight:44, padding:"6px 2px",
                                         display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center",
@@ -355,12 +401,20 @@ export default function DienstPlanning() {
               <h2 style={{ color:INK, fontWeight:700, fontSize:15, margin:0 }}>Weekenddienst</h2>
               <span style={{ color:MUTE, fontSize:11.5 }}>sleep een naam naar een dag</span>
             </div>
-            <button onClick={clearWeekend}
-              style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:6, padding:"6px 10px",
-                       border:`1px solid ${LINE}`, color:MUTE, fontSize:12, fontWeight:600, background:"#fff", cursor:"pointer" }}>
-              <RotateCcw size={13}/> leegmaken
-            </button>
+            <div style={{ display:"flex", gap:8 }}>
+              <button onClick={() => setShowImport(true)}
+                style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:6, padding:"6px 10px",
+                         border:`1px solid ${LINE}`, color:"#0891b2", fontSize:12, fontWeight:600, background:"#fff", cursor:"pointer" }}>
+                <Upload size={13}/> Importeer Excel
+              </button>
+              <button onClick={clearWeekend}
+                style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:6, padding:"6px 10px",
+                         border:`1px solid ${LINE}`, color:MUTE, fontSize:12, fontWeight:600, background:"#fff", cursor:"pointer" }}>
+                <RotateCcw size={13}/> leegmaken
+              </button>
+            </div>
           </div>
+          {showImport && <WeekendImport onClose={() => setShowImport(false)}/>}
 
           <div style={{ display:"grid", gap:14, gridTemplateColumns:"180px minmax(0,1fr)" }}>
             {/* tray */}
@@ -388,10 +442,10 @@ export default function DienstPlanning() {
 
             {/* grid */}
             <div style={{ overflowX:"auto" }}>
-              <table style={{ width:"100%", borderCollapse:"collapse", minWidth:340 }}>
+              <table style={{ width:"100%", borderCollapse:"collapse", minWidth:480 }}>
                 <thead>
                   <tr style={{ borderBottom:`1px solid ${LINE}` }}>
-                    <Th w={96}>week</Th><Th>zaterdag</Th><Th>zondag</Th>
+                    <Th w={96}>week</Th><Th>zaterdag</Th><Th>zondag</Th><Th>feestdag doordeweeks</Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -411,12 +465,14 @@ export default function DienstPlanning() {
                                        border: a ? `1px solid ${c.ink}22` : `1.5px dashed ${LINE}`,
                                        background: a ? c.bg : "#fff",
                                        display:"flex", flexDirection:"column", justifyContent:"center" }}>
-                              <span style={{ fontSize:10, color: a ? c.ink : MUTE, marginBottom:2 }}>{fmt(date)}</span>
+                              <span style={{ fontSize:10, color: a ? c.ink : MUTE, marginBottom:2 }}>
+                                {fmt(date)}{a?.holiday && <b style={{ color:"#6d28d9" }}> · {a.holiday}</b>}
+                              </span>
                               {a ? (
                                 <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between" }}>
                                   <span style={{ fontWeight:600, fontSize:13, color:c.ink }}>{nameById[a.staffId]}</span>
                                   <span style={{ display:"flex", alignItems:"center", gap:6 }}>
-                                    <SourceTag kind="manual"/>
+                                    <SourceTag kind={a.source || "manual"}/>
                                     <button onClick={()=>clearWeekendDuty(date)} style={{ lineHeight:0, color:c.ink }}>
                                       <X size={13}/>
                                     </button>
@@ -429,6 +485,31 @@ export default function DienstPlanning() {
                           </td>
                         );
                       })}
+                      <td style={{ padding:4, verticalAlign:"middle" }}>
+                        <div style={{ display:"flex", flexDirection:"column", gap:4 }}>
+                          {weekdayHolidays(start).map(date => {
+                            const a = dienstWeekend[date];
+                            const c = colorById[a.staffId] || ACTIVITY_COLORS[9];
+                            return (
+                              <div key={date} onDragOver={e=>e.preventDefault()} onDrop={()=>onDropHoliday(date)}
+                                style={{ borderRadius:8, padding:"4px 6px", background:c.bg, border:`1px solid ${c.ink}22` }}>
+                                <span style={{ fontSize:10, color:"#6d28d9", fontWeight:600 }}>
+                                  {a.holiday || "Feestdag"} · {fmt(date)}
+                                </span>
+                                <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:6 }}>
+                                  <span style={{ fontWeight:600, fontSize:12.5, color:c.ink }}>{nameById[a.staffId] || a.staffId}</span>
+                                  <span style={{ display:"flex", alignItems:"center", gap:6 }}>
+                                    <SourceTag kind={a.source || "manual"}/>
+                                    <button onClick={()=>clearWeekendDuty(date)} style={{ lineHeight:0, color:c.ink }}>
+                                      <X size={13}/>
+                                    </button>
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -460,7 +541,7 @@ export default function DienstPlanning() {
             <FairnessChart title="Weekenddienst" data={weekendTotals} colorById={colorById}/>
           </div>
           <p style={{ color:MUTE, fontSize:11, marginTop:8 }}>
-            Diensten in {chartYear} · carry-in is de historische startbalans vóór dit systeem · weekend telt 0,5 per dag.
+            Diensten in {chartYear} · carry-in is de historische startbalans vóór dit systeem · weekend- en feestdag telt 0,5 per dag.
           </p>
         </section>
       </div>

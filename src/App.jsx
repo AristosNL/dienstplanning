@@ -74,6 +74,12 @@ function SidebarItem({ item, active, onClick, muted, collapsed }) {
 
 function Shell({ user }) {
   const [page, setPage] = useState("dag");
+  const { flushCloud } = useApp();
+  /* eerst openstaande wijzigingen opslaan; na uitloggen mag dat niet meer */
+  const logout = async () => {
+    try { await flushCloud(); } catch {}
+    signOut(auth);
+  };
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem("sidebarCollapsed") === "1"; } catch { return false; }
   });
@@ -146,7 +152,7 @@ function Shell({ user }) {
                             overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
                 {user.email}
               </div>
-              <button onClick={() => signOut(auth)}
+              <button onClick={logout}
                 style={{ display:"inline-flex", alignItems:"center", gap:6,
                          background:"transparent", border:`1px solid ${T.sidebarBd}`,
                          color:T.sidebarItem, borderRadius:T.radius,
@@ -157,7 +163,7 @@ function Shell({ user }) {
             </>
           )}
           {user && collapsed && (
-            <button onClick={() => signOut(auth)} title={`Uitloggen (${user.email})`}
+            <button onClick={logout} title={`Uitloggen (${user.email})`}
               style={{ background:"transparent", border:`1px solid ${T.sidebarBd}`,
                        color:T.sidebarItem, borderRadius:T.radius, padding:6,
                        cursor:"pointer", display:"flex" }}>
