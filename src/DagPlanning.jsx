@@ -256,9 +256,16 @@ export default function DagPlanning() {
           requirements, solverUrl, poliReqs, setReturnedReqs, setPoliReqs,
           freeDayOverrides, setFreeDayOverride, clearFreeDayOverride, loaded } = useApp();
   const [weekStart, setWeekStart] = useState(mondayOf(iso(new Date())));
+  /* sticky koppen: plakken onder het (ook sticky) palet, relatief aan het
+     scrollende hoofdvenster — daarom heeft de grid zelf geen eigen scrollbox */
   const headRow1 = useRef(null);
-  const [headH, setHeadH] = useState(40);
-  useEffect(() => { if (headRow1.current) setHeadH(headRow1.current.offsetHeight); });
+  const paletRef = useRef(null);
+  const [headH, setHeadH]   = useState(40);
+  const [paletH, setPaletH] = useState(44);
+  useEffect(() => {
+    if (headRow1.current && headRow1.current.offsetHeight !== headH) setHeadH(headRow1.current.offsetHeight);
+    if (paletRef.current && paletRef.current.offsetHeight !== paletH) setPaletH(paletRef.current.offsetHeight);
+  });
   const [collapsed, setCollapsed] = useState({});
   const toggleGroup = (g) => setCollapsed(p => ({ ...p, [g]: !p[g] }));
   const [drag,      setDrag]      = useState(null);
@@ -581,7 +588,7 @@ export default function DagPlanning() {
         )}
 
         {/* palet — blijft sticky bovenin tijdens scrollen */}
-        <div style={{ position:"sticky", top:0, zIndex:20, background:C.panel,
+        <div ref={paletRef} style={{ position:"sticky", top:0, zIndex:20, background:C.panel,
                       padding:"6px 4px 8px", margin:"0 -4px 2px",
                       boxShadow:`0 4px 8px -4px rgba(45,19,51,0.12)`,
                       borderBottom:`1px solid ${C.line}` }}>
@@ -604,17 +611,17 @@ export default function DagPlanning() {
         </div>
 
         {/* grid */}
-        <div style={{ overflow:"auto", maxHeight:"calc(100vh - 150px)", borderRadius:12, border:`1px solid ${C.line}`, background:C.white }}>
+        <div style={{ borderRadius:12, border:`1px solid ${C.line}`, background:C.white }}>
           <table style={{ borderCollapse:"separate", borderSpacing:0, minWidth:912, width:"100%", tableLayout:"fixed" }}>
             <thead>
               {/* dagen */}
               <tr ref={headRow1}>
-                <th rowSpan={2} style={{ ...stickyName, ...thBase, position:"sticky", top:0, zIndex:6, textAlign:"left",
+                <th rowSpan={2} style={{ ...stickyName, ...thBase, position:"sticky", top:paletH, zIndex:6, textAlign:"left",
                                          padding:"5px 12px", verticalAlign:"bottom" }}>
                   Medewerker
                 </th>
                 {DAYS.map((d,i) => (
-                  <th key={d} colSpan={2} style={{ ...thBase, ...stickyHead(0), textAlign:"center", padding:"4px 4px",
+                  <th key={d} colSpan={2} style={{ ...thBase, ...stickyHead(paletH), textAlign:"center", padding:"4px 4px",
                                                    borderLeft:`2.5px solid ${C.line}` }}>
                     <div style={{ fontWeight:700, fontSize:12.5, color:C.ink }}>{d}</div>
                     <div style={{ fontSize:10.5, color:C.mute }}>{fmtShort(dateOf(i))}</div>
@@ -629,7 +636,7 @@ export default function DagPlanning() {
                   const nPoli   = poliReqs[date]?.[p] || 0;
                   for (let q=0; q<nPoli; q++) reqs.push("Poli");
                   return (
-                    <th key={d+p} style={{ ...thBase, ...stickyHead(headH), padding:"2px 4px", fontSize:10, color:C.sub,
+                    <th key={d+p} style={{ ...thBase, ...stickyHead(paletH + headH), padding:"2px 4px", fontSize:10, color:C.sub,
                                            verticalAlign:"top",
                                            borderLeft: p==="AM" ? `2.5px solid ${C.line}` : "none" }}>
                       <span style={{ display:"inline-flex", alignItems:"center", gap:2 }}>
