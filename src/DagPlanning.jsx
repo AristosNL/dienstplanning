@@ -55,7 +55,7 @@ const ABSENCE = {
   cursus:   { code:"cursus",   label:"Cursus",   bg:"#fef9c3", ink:"#854d0e", border:"#fef08a" },
 };
 const absenceOn = (staff, dateStr) =>
-  (staff.absences || []).find(a => a.from && a.to && dateStr >= a.from && dateStr <= a.to) || null;
+  (staff.absences || []).find(a => a.type !== "geendienst" && a.from && a.to && dateStr >= a.from && dateStr <= a.to) || null;
 
 /* ── date helpers ─────────────────────────────────────────────── */
 const iso = (d) => { const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), day=String(d.getDate()).padStart(2,'0'); return `${y}-${m}-${day}`; };
@@ -100,6 +100,7 @@ function checkEmployability(staff, dateStr, period, activity) {
   if (staff.fixedOff?.includes(wd)) hard.push("Vaste vrije dag");
   if (isBiweeklyOff(staff, dateStr, wd)) hard.push("Vrij deze week (om de week)");
   for (const a of staff.absences||[]) {
+    if (a.type === "geendienst") continue;   // geldt alleen voor diensten
     if (dateStr >= a.from && dateStr <= a.to) {
       hard.push(a.type === "cursus" ? "Cursus" : "Vakantie");
       break;

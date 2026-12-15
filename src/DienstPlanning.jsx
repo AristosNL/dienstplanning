@@ -10,10 +10,11 @@
 
 import { useMemo, useState } from "react";
 import { BarChart, Bar, XAxis, YAxis, Cell, ResponsiveContainer, ReferenceLine, LabelList } from "recharts";
-import { Bot, Hand, Upload, Scale, RotateCcw, X, Play, Loader2, AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { Bot, Hand, Upload, Scale, RotateCcw, X, Play, Loader2, AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Download, FileSpreadsheet } from "lucide-react";
 import { useApp, ACTIVITY_COLORS, ACT_WEEKDAY, ACT_WEEKEND } from "./AppContext";
 
 import WeekendImport from "./WeekendImport";
+import { exportDienstenExcel } from "./dienstExport";
 import C from "./tokens";
 const BRAND=C.brand, BRAND_DK=C.brandDk, INK=C.ink, MUTE=C.mute, LINE=C.line, PANEL=C.panel;
 const WD = ["ma","di","wo","do","vr"];
@@ -115,6 +116,8 @@ export default function DienstPlanning() {
   } = useApp();
   const [dragId, setDragId] = useState(null);
   const [showImport, setShowImport] = useState(false);
+  const [xlsRange, setXlsRange] = useState("view");   // view | year
+  const [xlsBusy, setXlsBusy]   = useState(false);
   const [solveStatus, setSolveStatus] = useState(null); // {state, msg}
   const [startWeek, setStartWeek] = useState(mondayOf(localToday()));
   const [weeks, setWeeks] = useState(4);
@@ -124,10 +127,42 @@ export default function DienstPlanning() {
     [startWeek, weeks]
   );
 
+  /* Excel-export van week- en weekenddiensten (zichtbare weken of heel jaar) */
+  const exportExcel = async () => {
+    const yr = startWeek.slice(0, 4);
+    let starts = weekStarts;
+    if (xlsRange === "year") {
+      starts = [];
+      for (let m = mondayOf(`${yr}-01-04`); ; m = addDays(m, 7)) {   // ISO-week 1 bevat altijd 4 januari
+        if (addDays(m, 3).slice(0, 4) !== yr) break;
+        starts.push(m);
+      }
+    }
+    const last = addDays(starts[starts.length - 1], 6);
+    setXlsBusy(true);
+    try {
+      await exportDienstenExcel({
+        weekStarts: starts, dienstWeekday, dienstWeekend, staff,
+        title: xlsRange === "year"
+          ? `Dienstrooster ${yr}`
+          : `Dienstrooster week ${isoWeek(starts[0])} t/m ${isoWeek(starts[starts.length - 1])} (${fmt(starts[0])} – ${fmt(last)})`,
+        fileName: xlsRange === "year" ? `Dienstrooster ${yr}.xlsx` : `Dienstrooster ${starts[0]} tm ${last}.xlsx`,
+      });
+    } catch (e) {
+      console.error("Excel-export mislukt:", e);
+      alert("Excel maken lukte niet. Probeer het opnieuw.");
+    } finally { setXlsBusy(false); }
+  };
+
   /* inzetbare artsen op basis van koppeling aan de dienst-activiteit */
   const weekdayDocs = staff.filter(s => s.activityIds?.includes(ACT_WEEKDAY) && s.group !== "Dienst-artsen");
   const weekendDocs = staff.filter(s => s.activityIds?.includes(ACT_WEEKEND) || s.group === "Dienst-artsen");
   const nameById = Object.fromEntries(staff.map(s => [s.id, s.name]));
+  /* afwezigheid of geen-dienstvoorkeur van een arts op een datum (voor waarschuwing in de cel) */
+  const dutyConflict = (sid, d) => {
+    const hits = (staff.find(s => s.id === sid)?.absences || []).filter(a => a.from && a.to && a.from <= d && d <= a.to);
+    return hits.find(a => a.type !== "geendienst") || hits[0] || null;
+  };
 
   /* kleur per arts (stabiel op index in weekendlijst) */
   const colorById = useMemo(() => {
@@ -269,13 +304,26 @@ export default function DienstPlanning() {
             onChange={e=>setWeeks(Math.min(26, Math.max(1, +e.target.value || 1)))}
             style={{ width:60, borderRadius:6, border:`1px solid ${LINE}`, padding:"6px 8px", fontSize:13 }}/>
         </div>
+        <div style={{ marginLeft:"auto", display:"inline-flex", alignItems:"center", gap:6 }}>
+          <select value={xlsRange} onChange={e => setXlsRange(e.target.value)} title="Welke periode naar Excel"
+            style={{ borderRadius:6, padding:"5px 6px", border:`1px solid ${LINE}`, fontSize:12.5, color:INK, background:"#fff" }}>
+            <option value="view">weken in beeld</option>
+            <option value="year">heel {startWeek.slice(0,4)}</option>
+          </select>
+          <button onClick={exportExcel} disabled={xlsBusy} title="Week- en weekenddiensten exporteren naar Excel"
+            style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:6, padding:"6px 12px",
+                     border:`1px solid ${LINE}`, background:"#fff", color:"#15803d", fontSize:12.5, fontWeight:600,
+                     cursor: xlsBusy ? "wait" : "pointer", opacity: xlsBusy ? .6 : 1 }}>
+            {xlsBusy ? <Loader2 size={13}/> : <FileSpreadsheet size={13}/>} Excel
+          </button>
         <button
-          onClick={() => exportICS(weekStarts, dienstWeekday, dienstWeekend, nameById)}
-          style={{ marginLeft:"auto", display:"inline-flex", alignItems:"center", gap:6,
+          onClick={() => exportICS(weekStarts, dienstWeekday, dienstWeekend, nameById)} title="Diensten exporteren als agenda-bestand (.ics)"
+          style={{ display:"inline-flex", alignItems:"center", gap:6,
                    borderRadius:6, padding:"6px 12px", border:`1px solid ${LINE}`,
                    background:"#fff", color:MUTE, fontSize:12.5, fontWeight:600, cursor:"pointer" }}>
-          <Download size={13}/> Exporteer ICS
+          <Download size={13}/> ICS
         </button>
+        </div>
       </div>
 
       <div style={{ padding:20, display:"grid", gap:18, gridTemplateColumns:"minmax(0,1fr)" }}>
@@ -375,6 +423,7 @@ export default function DienstPlanning() {
                                   </button>
                                 </div>
                                 <span style={{ marginTop:2 }}><SourceTag kind={a.source}/></span>
+                                <DutyWarn ab={dutyConflict(a.staffId, date)}/>
                               </>
                             ) : (
                               <span style={{ fontSize:11, color:"#94a3b8" }}>—</span>
@@ -470,7 +519,9 @@ export default function DienstPlanning() {
                               </span>
                               {a ? (
                                 <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between" }}>
-                                  <span style={{ fontWeight:600, fontSize:13, color:c.ink }}>{nameById[a.staffId]}</span>
+                                  <span style={{ fontWeight:600, fontSize:13, color:c.ink }}>
+                                    {nameById[a.staffId]} <DutyWarn ab={dutyConflict(a.staffId, date)}/>
+                                  </span>
                                   <span style={{ display:"flex", alignItems:"center", gap:6 }}>
                                     <SourceTag kind={a.source || "manual"}/>
                                     <button onClick={()=>clearWeekendDuty(date)} style={{ lineHeight:0, color:c.ink }}>
@@ -497,7 +548,9 @@ export default function DienstPlanning() {
                                   {a.holiday || "Feestdag"} · {fmt(date)}
                                 </span>
                                 <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:6 }}>
-                                  <span style={{ fontWeight:600, fontSize:12.5, color:c.ink }}>{nameById[a.staffId] || a.staffId}</span>
+                                  <span style={{ fontWeight:600, fontSize:12.5, color:c.ink }}>
+                                    {nameById[a.staffId] || a.staffId} <DutyWarn ab={dutyConflict(a.staffId, date)}/>
+                                  </span>
                                   <span style={{ display:"flex", alignItems:"center", gap:6 }}>
                                     <SourceTag kind={a.source || "manual"}/>
                                     <button onClick={()=>clearWeekendDuty(date)} style={{ lineHeight:0, color:c.ink }}>
@@ -554,3 +607,18 @@ const navBtn = {
   width:34, height:34, borderRadius:8, border:`1px solid ${LINE}`,
   background:"#fff", color:MUTE, cursor:"pointer",
 };
+
+
+/* klein label in een dienstcel als de arts die dag vakantie/cursus of een geen-dienstvoorkeur heeft */
+function DutyWarn({ ab }) {
+  if (!ab) return null;
+  const nd = ab.type === "geendienst";
+  const lbl = nd ? "geen dienst" : ab.type === "cursus" ? "cursus" : "vakantie";
+  return (
+    <span title={nd ? "Deze arts heeft hier een 'geen dienst'-voorkeur" : `Deze arts heeft hier ${lbl}`}
+      style={{ display:"inline-block", marginTop:2, fontSize:9.5, fontWeight:700, borderRadius:4, padding:"0 5px",
+               background: nd ? "#ffedd5" : "#fee2e2", color: nd ? "#9a3412" : "#991b1b", whiteSpace:"nowrap" }}>
+      ⚠ {lbl}
+    </span>
+  );
+}

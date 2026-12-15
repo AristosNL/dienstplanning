@@ -95,7 +95,7 @@ export default function Urencheck() {
 
   /* vakantie/cursus verlaagt het verwachte aantal uren naar rato (1/5 per werkdag) */
   const absentDays = (s) => weekDates.filter(d =>
-    (s.absences || []).some(a => a.from && a.to && a.from <= d && d <= a.to)).length;
+    (s.absences || []).some(a => a.type !== "geendienst" && a.from && a.to && a.from <= d && d <= a.to)).length;
 
   /* Dienst-artsen staan niet in de dagplanning — die zouden altijd "onderbezet" lijken */
   const rows = staff.filter(s => s.group !== "Dienst-artsen").map(s => {

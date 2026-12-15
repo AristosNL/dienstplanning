@@ -403,8 +403,10 @@ const navBtn = {
 
 
 /* ── Jaaroverzicht vakantie / cursus: medewerkers × ISO-weken ───────── */
-const ABS_COL = { vakantie:{ bg:"#93c5fd", ink:"#1e40af", lbl:"Vakantie" },
-                  cursus:  { bg:"#fde047", ink:"#854d0e", lbl:"Cursus" } };
+const ABS_COL = { vakantie:  { bg:"#93c5fd", ink:"#1e40af", lbl:"Vakantie" },
+                  cursus:    { bg:"#fde047", ink:"#854d0e", lbl:"Cursus" },
+                  geendienst:{ bg:"#fdba74", ink:"#9a3412", lbl:"Geen dienst" } };
+const absType = (t) => t === "cursus" ? "cursus" : t === "geendienst" ? "geendienst" : "vakantie";
 
 function YearAbsence({ staff }) {
   const [year, setYear] = useState(new Date().getFullYear());
@@ -423,32 +425,35 @@ function YearAbsence({ staff }) {
   const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 
   const rows = staff.filter(s => grp === "Alle" || s.group === grp).map(s => {
-    const tot = { vakantie:0, cursus:0 };
+    const tot = { vakantie:0, cursus:0, geendienst:0 };
     const cells = weeks.map(mon => {
-      const cnt = { vakantie:0, cursus:0 };
+      const cnt = { vakantie:0, cursus:0, geendienst:0 };
       for (let i = 0; i < 5; i++) {
         const d = new Date(mon); d.setDate(d.getDate() + i);
         if (d.getFullYear() !== year) continue;
         const key = ymd(d);
-        const ab = (s.absences || []).find(a => a.from && a.to && a.from <= key && key <= a.to);
-        if (ab) { const t = ab.type === "cursus" ? "cursus" : "vakantie"; cnt[t]++; tot[t]++; }
+        /* echte afwezigheid gaat voor een geen-dienstvoorkeur op dezelfde dag */
+        const hits = (s.absences || []).filter(a => a.from && a.to && a.from <= key && key <= a.to);
+        const ab = hits.find(a => a.type !== "geendienst") || hits[0];
+        if (ab) { const t = absType(ab.type); cnt[t]++; tot[t]++; }
       }
-      const n = cnt.vakantie + cnt.cursus;
+      const n = cnt.vakantie + cnt.cursus + cnt.geendienst;
       if (!n) return null;
-      return { type: cnt.cursus > cnt.vakantie ? "cursus" : "vakantie", n, cnt, mon };
+      const type = Object.keys(cnt).reduce((a, b) => cnt[b] > cnt[a] ? b : a);
+      return { type, n, away: cnt.vakantie + cnt.cursus, cnt, mon };
     });
     return { s, cells, tot };
   });
 
   // aantal artsen/medewerkers tegelijk weg per week (voor de onderste rij)
-  const perWeek = weeks.map((_, wi) => rows.filter(r => r.cells[wi]).length);
+  const perWeek = weeks.map((_, wi) => rows.filter(r => r.cells[wi]?.away).length);   // geen-dienst telt niet als weg
   const maxAway = Math.max(0, ...perWeek);
   const fmt = (d) => `${d.getDate()}-${d.getMonth()+1}`;
 
   return (
     <div style={{ marginTop:20 }}>
       <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap", marginBottom:4 }}>
-        <h2 style={{ fontWeight:700, fontSize:15, color:C.ink, margin:0 }}>Jaaroverzicht vakantie / cursus · {year}</h2>
+        <h2 style={{ fontWeight:700, fontSize:15, color:C.ink, margin:0 }}>Jaaroverzicht vakantie / cursus / geen dienst · {year}</h2>
         <button onClick={() => setYear(y => y-1)} style={navBtn}><ChevronLeft size={14}/></button>
         <button onClick={() => setYear(y => y+1)} style={navBtn}><ChevronRight size={14}/></button>
         <select value={grp} onChange={e => setGrp(e.target.value)}
@@ -474,6 +479,7 @@ function YearAbsence({ staff }) {
               {weeks.map(w => <th key={+w} style={{ ...yth, padding:"3px 0", fontWeight:500, color:C.mute, fontSize:9.5 }}>{isoWeek(ymd(new Date(w.getFullYear(), w.getMonth(), w.getDate()+3)))}</th>)}
               <th style={{ ...yth, color:"#1e40af" }}>Vak.</th>
               <th style={{ ...yth, color:"#854d0e" }}>Curs.</th>
+              <th style={{ ...yth, color:"#9a3412" }} title="Geen dienst voorkeur">G.d.</th>
             </tr>
           </thead>
           <tbody>
@@ -489,6 +495,7 @@ function YearAbsence({ staff }) {
                 ))}
                 <td style={{ ...ytot, color:"#1e40af" }}>{tot.vakantie || ""}</td>
                 <td style={{ ...ytot, color:"#854d0e" }}>{tot.cursus || ""}</td>
+                <td style={{ ...ytot, color:"#9a3412" }}>{tot.geendienst || ""}</td>
               </tr>
             ))}
             <tr>
@@ -497,7 +504,7 @@ function YearAbsence({ staff }) {
                 <td key={i} style={{ textAlign:"center", background: n && n === maxAway && n > 1 ? "#fee2e2" : C.panel,
                                      color: n ? C.ink : C.mute, fontWeight:600, fontSize:10 }}>{n || ""}</td>
               ))}
-              <td style={{ background:C.panel }}/><td style={{ background:C.panel }}/>
+              <td style={{ background:C.panel }}/><td style={{ background:C.panel }}/><td style={{ background:C.panel }}/>
             </tr>
           </tbody>
         </table>

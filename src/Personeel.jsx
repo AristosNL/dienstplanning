@@ -157,13 +157,14 @@ function AbsenceList({ absences, onChange }) {
   }]);
   const upd = (id, f, v) => onChange(absences.map(a => a.id===id ? {...a,[f]:v} : a));
   const del = (id) => onChange(absences.filter(a => a.id!==id));
-  const ts = t => ({ vakantie:{bg:"#dbeafe",ink:"#1e40af"}, cursus:{bg:"#fef9c3",ink:"#854d0e"} }[t]);
+  const ts = t => ({ vakantie:{bg:"#dbeafe",ink:"#1e40af"}, cursus:{bg:"#fef9c3",ink:"#854d0e"},
+                     geendienst:{bg:"#ffedd5",ink:"#9a3412"} }[t] || {bg:"#dbeafe",ink:"#1e40af"});
 
   return (
     <div>
       <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
         {absences.length === 0 && (
-          <p style={{ color:C.mute, fontSize:12.5 }}>Geen vakanties of cursussen ingepland.</p>
+          <p style={{ color:C.mute, fontSize:12.5 }}>Geen vakanties, cursussen of geen-dienstvoorkeuren ingepland.</p>
         )}
         {absences.map(a => {
           const { bg, ink } = ts(a.type);
@@ -176,6 +177,7 @@ function AbsenceList({ absences, onChange }) {
                          borderRadius:4, padding:"2px 6px", fontSize:12, fontWeight:600 }}>
                 <option value="vakantie">Vakantie</option>
                 <option value="cursus">Cursus</option>
+                <option value="geendienst">Geen dienst voorkeur</option>
               </select>
               <input type="date" value={a.from} onChange={e=>upd(a.id,"from",e.target.value)}
                 style={{ borderRadius:4, border:`1px solid ${C.line}`, padding:"2px 6px", fontSize:12 }}/>
@@ -199,6 +201,10 @@ function AbsenceList({ absences, onChange }) {
                  color:C.brand, border:`1px dashed ${C.brand}`, background:C.brandLt, cursor:"pointer" }}>
         <Plus size={13}/> Toevoegen
       </button>
+      <p style={{ fontSize:11.5, color:C.mute, margin:"6px 0 0" }}>
+        <b style={{ color:"#9a3412" }}>Geen dienst voorkeur</b>: werkt gewoon in de dagplanning, maar krijgt in die periode
+        liefst geen weekdienst: alleen als niemand anders kan. Een vaste vrije dag en vakantie wegen zwaarder.
+      </p>
     </div>
   );
 }
@@ -330,7 +336,7 @@ function StaffCard({ person, activities, onSave, onRequestDelete }) {
             </section>
 
             <section style={{ gridColumn:"1/-1" }}>
-              <SectionTitle icon={<BookOpen size={14}/>}>Vakanties &amp; cursussen</SectionTitle>
+              <SectionTitle icon={<BookOpen size={14}/>}>Vakanties, cursussen &amp; geen dienst</SectionTitle>
               <div style={{ marginTop:8 }}>
                 <AbsenceList absences={draft.absences} onChange={v=>upd("absences",v)}/>
               </div>
@@ -486,7 +492,8 @@ export default function Personeel() {
             <strong>Koppeling engine:</strong> elk personeelsrecord exporteert als{" "}
             <code>Staff(id, activityIds, fixedOff, preferOff, carry_in)</code>.
             Vakanties en cursussen worden omgezet naar{" "}
-            <code>Avail.VACATION / Avail.COURSE</code> per datum.
+            <code>Avail.VACATION / Avail.COURSE</code> per datum; "geen dienst voorkeur" naar{" "}
+            <code>Avail.NO_DUTY_PREF</code> (alleen weekdienst).
           </p>
         </div>
       </div>

@@ -727,6 +727,7 @@ export default function Admin() {
                   ["Al ingevulde cel", "Een handmatige of andere activiteit in de dagplanning maakt de arts bezet voor dat dagdeel; een handmatig OK/PBK-blok telt als vervulde vereiste."],
                   ["Doordeweekse feestdag", "Feestdagdienst (via weekendlijst) vervangt de weekdienst; de solver plant die dag geen weekdienst."],
                   ["Afwezigheid (vakantie/scholing)", "Nooit ingepland tijdens de periode."],
+                  ["Geen dienst voorkeur (Personeel)", "Geldt alleen voor diensten. Weekdienst: alleen als niemand anders kan; gaat wel vóór iemand met een vaste vrije dag (vakantie blijft hard). Dagplanning: geen effect."],
                   ["Activiteit-koppeling", "Iemand met specifieke koppelingen mag alleen die activiteiten doen."],
                   ["Bij tekort: PBK eerst terug, dan OK", "Poli wordt nooit teruggegeven — dat is de restcapaciteit."],
                 ].map(([r,d]) => (
@@ -750,7 +751,8 @@ export default function Admin() {
               <tbody>
                 {[
                   ["Dekking (partial coverage)", "Straf per onvervulde vereiste — domineert alles.", "1000 / slot"],
-                  ["Weekdienst op vaste vrije dag", "Alleen als niemand anders kan; vakantie/cursus blijft hard uitgesloten.", "500"],
+                  ["Weekdienst op vaste vrije dag", "Alleen als niemand anders kan; vakantie/cursus blijft hard uitgesloten.", "900"],
+                  ["Weekdienst tijdens geen-dienstvoorkeur", "Lichter dan een vaste vrije dag, dus die arts gaat eerder; vakantie blijft hard.", "500"],
                   ["OK ochtend+middag → 1 persoon", "Boven fairness, dwingt de koppeling af.", "15"],
                   ["OK-verdeling binnen de week", "Voorkomt scheve OK-verdeling die jaar-fairness kan maskeren.", "12"],
                   ["Eerlijke verdeling (fairness)", "Spreiding van totale belasting over het jaar, incl. carry-in.", "10"],
@@ -786,6 +788,7 @@ export default function Admin() {
                   ["Vaste vrije dag / om-de-week vrij", "Nooit ingepland, ongeacht dekking."],
                   ["VRIJ-cel (handmatig of automatisch)", "Telt even zwaar als een vaste vrije dag."],
                   ["Afwezigheid (vakantie/scholing)", "Nooit ingepland tijdens de periode."],
+                  ["Geen dienst voorkeur (Personeel)", "Geldt alleen voor diensten. Weekdienst: alleen als niemand anders kan; gaat wel vóór iemand met een vaste vrije dag (vakantie blijft hard). Dagplanning: geen effect."],
                 ].map(([r,d]) => (
                   <tr key={r} style={{ borderTop:`1px solid ${C.line}` }}>
                     <td style={{ padding:"6px 10px 6px 0", fontWeight:600, color:C.ink, width:"38%" }}>{r}</td>

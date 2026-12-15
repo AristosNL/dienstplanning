@@ -75,9 +75,12 @@ export default function WeekendImport({ onClose }) {
       const state = !staffId ? "skip"
         : !cur ? "new"
         : cur.staffId === staffId && (cur.holiday || "") === (e.holiday || "") ? "same" : "change";
-      return { ...e, ini, staffId, cur, state };
+      const st = staff.find(s => s.id === staffId);
+      const hits = (st?.absences || []).filter(a => a.from && a.to && a.from <= e.date && e.date <= a.to);
+      const conflict = hits.find(a => a.type !== "geendienst") || hits[0] || null;
+      return { ...e, ini, staffId, cur, state, conflict };
     });
-  }, [parsed, map, pick, dienstWeekend]);
+  }, [parsed, map, pick, dienstWeekend, staff]);
 
   const count = (s) => rows.filter(r => r.state === s).length;
   const unmapped = Object.entries(map).filter(([, v]) => !v).map(([k]) => k);
@@ -198,7 +201,16 @@ export default function WeekendImport({ onClose }) {
                           <td style={{ padding:"4px 8px", whiteSpace:"nowrap" }}>{DAYN[dow(r.date)]} {fmt(r.date)}</td>
                           <td style={{ padding:"4px 8px", color:"#7c3aed" }}>{r.holiday || ""}</td>
                           <td style={{ padding:"4px 8px", fontWeight:600 }}>{r.ini}</td>
-                          <td style={{ padding:"4px 8px" }}>{r.staffId ? nameById[r.staffId] : "—"}</td>
+                          <td style={{ padding:"4px 8px" }}>
+                            {r.staffId ? nameById[r.staffId] : "—"}
+                            {r.conflict && (
+                              <span style={{ marginLeft:6, fontSize:10.5, fontWeight:700, borderRadius:4, padding:"0 5px",
+                                             background: r.conflict.type === "geendienst" ? "#ffedd5" : "#fee2e2",
+                                             color: r.conflict.type === "geendienst" ? "#9a3412" : "#991b1b" }}>
+                                ⚠ {r.conflict.type === "geendienst" ? "geen dienst" : r.conflict.type === "cursus" ? "cursus" : "vakantie"}
+                              </span>
+                            )}
+                          </td>
                           <td style={{ padding:"4px 8px", color:C.mute }}>{r.cur ? nameById[r.cur.staffId] || r.cur.staffId : ""}</td>
                           <td style={{ padding:"4px 8px" }}>
                             <span style={{ background:bg, color:ink, borderRadius:4, padding:"1px 6px", fontSize:11, fontWeight:600 }}>{lbl}</span>
