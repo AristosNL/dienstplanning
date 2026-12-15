@@ -722,12 +722,13 @@ export default function Admin() {
             <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12.5, marginBottom:16 }}>
               <tbody>
                 {[
-                  ["Vaste vrije dag / om-de-week vrij", "Nooit ingepland in de dagplanning. Weekdienst: alleen als laatste redmiddel, als alle anderen op vakantie of vrij zijn."],
+                  ["Vaste vrije dag / om-de-week vrij", "Nooit ingepland in de dagplanning. Week- en weekenddienst: alleen als laatste redmiddel, als alle anderen op vakantie of vrij zijn."],
+                  ["Handmatige/geïmporteerde dienst", "Week- en weekenddienst: blijft staan bij genereren en telt mee in de verdeling; feestdagdiensten ook."],
                   ["VRIJ-cel (handmatig of automatisch)", "Telt even zwaar als een vaste vrije dag, per dagdeel — geen onderscheid in bron."],
                   ["Al ingevulde cel", "Een handmatige of andere activiteit in de dagplanning maakt de arts bezet voor dat dagdeel; een handmatig OK/PBK-blok telt als vervulde vereiste."],
                   ["Doordeweekse feestdag", "Feestdagdienst (via weekendlijst) vervangt de weekdienst; de solver plant die dag geen weekdienst."],
                   ["Afwezigheid (vakantie/scholing)", "Nooit ingepland tijdens de periode."],
-                  ["Geen dienst voorkeur (Personeel)", "Geldt alleen voor diensten. Weekdienst: alleen als niemand anders kan; gaat wel vóór iemand met een vaste vrije dag (vakantie blijft hard). Dagplanning: geen effect."],
+                  ["Geen dienst voorkeur (Personeel)", "Geldt alleen voor diensten. Week- en weekenddienst: alleen als niemand anders kan; gaat wel vóór iemand met een vaste vrije dag (vakantie blijft hard). Dagplanning: geen effect."],
                   ["Activiteit-koppeling", "Iemand met specifieke koppelingen mag alleen die activiteiten doen."],
                   ["Bij tekort: PBK eerst terug, dan OK", "Poli wordt nooit teruggegeven — dat is de restcapaciteit."],
                 ].map(([r,d]) => (
@@ -751,8 +752,11 @@ export default function Admin() {
               <tbody>
                 {[
                   ["Dekking (partial coverage)", "Straf per onvervulde vereiste — domineert alles.", "1000 / slot"],
-                  ["Weekdienst op vaste vrije dag", "Alleen als niemand anders kan; vakantie/cursus blijft hard uitgesloten.", "900"],
-                  ["Weekdienst tijdens geen-dienstvoorkeur", "Lichter dan een vaste vrije dag, dus die arts gaat eerder; vakantie blijft hard.", "500"],
+                  ["Dienst op vaste vrije dag", "Week- en weekenddienst: alleen als niemand anders kan; vakantie/cursus blijft hard uitgesloten.", "900"],
+                  ["Dienst tijdens geen-dienstvoorkeur", "Week- en weekenddienst: lichter dan een vaste vrije dag, dus die arts gaat eerder.", "500"],
+                  ["Weekend splitsen (za ≠ zo)", "Zaterdag en zondag liefst dezelfde arts, ook naast een handmatig ingevulde dag.", "300"],
+                  ["Eerlijke verdeling weekend", "Verschil tussen hoogste en laagste jaartotaal (in dagen, incl. carry-in).", "20"],
+                  ["Twee weekenden achter elkaar", "Liever niet dezelfde arts twee weekenden op rij.", "15"],
                   ["OK ochtend+middag → 1 persoon", "Boven fairness, dwingt de koppeling af.", "15"],
                   ["OK-verdeling binnen de week", "Voorkomt scheve OK-verdeling die jaar-fairness kan maskeren.", "12"],
                   ["Eerlijke verdeling (fairness)", "Spreiding van totale belasting over het jaar, incl. carry-in.", "10"],

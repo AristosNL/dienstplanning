@@ -119,6 +119,7 @@ export default function DienstPlanning() {
   const [xlsRange, setXlsRange] = useState("view");   // view | year
   const [xlsBusy, setXlsBusy]   = useState(false);
   const [solveStatus, setSolveStatus] = useState(null); // {state, msg}
+  const [weStatus, setWeStatus]       = useState(null); // weekend-solver {state, msg}
   const [startWeek, setStartWeek] = useState(mondayOf(localToday()));
   const [weeks, setWeeks] = useState(4);
 
@@ -246,6 +247,53 @@ export default function DienstPlanning() {
     }
   };
 
+  /* Weekenddienst via de solver: za+zo zelfde arts, zelfde regels als de weekdienst
+     (vakantie/cursus nooit; vaste vrije dag 900 > geen-dienstvoorkeur 500).
+     Handmatige en geïmporteerde dagen (ook feestdagen) blijven staan. */
+  const generateWeekend = async () => {
+    if (!solverUrl.trim()) { setWeStatus({ state:"err", msg:"Vul eerst de solver-URL in (bij Weekdienst)." }); return; }
+    if (!weekendDocs.length) { setWeStatus({ state:"err", msg:"Geen artsen gekoppeld aan de weekenddienst." }); return; }
+    setWeStatus({ state:"busy", msg: weeks > 13 ? "Bezig met berekenen… (kan tot ±20 seconden duren)" : "Bezig met berekenen…" });
+    try {
+      const weDates = new Set(weekStarts.flatMap(st => [addDays(st, 5), addDays(st, 6)]));
+      const fixed = {};
+      for (const d of weDates) {
+        const v = dienstWeekend[d];
+        if (v?.staffId && v.source !== "auto") fixed[d] = v.staffId;
+      }
+      /* jaar-saldo in dagen: carry-in (in weekend-eenheden, ×2) + diensten dit jaar buiten de za/zo van het venster */
+      const yr = startWeek.slice(0, 4);
+      const done = {};
+      for (const [d, v] of Object.entries(dienstWeekend)) {
+        if (!v?.staffId || weDates.has(d) || !d.startsWith(yr)) continue;
+        done[v.staffId] = (done[v.staffId] || 0) + 1;
+      }
+      const doctors = weekendDocs.map(s => ({
+        id: s.id,
+        carryIn: (dienstCarry.weekend?.[s.id] || 0) * 2 + (done[s.id] || 0),
+        fixedOff: s.fixedOff || [],
+        preferOff: s.preferOff || [],
+        biweeklyOff: s.biweeklyOff || [],
+        absences: (s.absences || []).map(a => ({ from:a.from, to:a.to, type:a.type })),
+      }));
+      const resp = await fetch(solverUrl.trim().replace(/\/$/, "") + "/solve-weekend", {
+        method:"POST", headers:{ "Content-Type":"application/json" },
+        body: JSON.stringify({ start: startWeek, weeks, doctors, fixed }),
+      });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const data = await resp.json();
+      if (!data.feasible) { setWeStatus({ state:"err", msg:`Geen oplossing mogelijk (${data.status}).` }); return; }
+      for (const d of weDates) if (!fixed[d] && dienstWeekend[d]) clearWeekendDuty(d);
+      Object.entries(data.assignments).forEach(([d, sid]) => { if (!fixed[d]) setWeekendDuty(d, { staffId: sid, source: "auto" }); });
+      const open = (data.uncovered || []).length;
+      setWeStatus(open
+        ? { state:"err", msg:`Berekend, maar ${open} dag(en) niet te vullen: ${data.uncovered.map(fmt).join(", ")} (iedereen afwezig).` }
+        : { state:"ok", msg:`Berekend — status ${data.status}.` });
+    } catch (e) {
+      setWeStatus({ state:"err", msg:"Kon de solver niet bereiken. Draait de service en klopt de URL?" });
+    }
+  };
+
   const [chartYear, setChartYear] = useState(new Date().getFullYear());
 
   /* jaren waarvoor diensten bestaan + huidig jaar */
@@ -275,7 +323,7 @@ export default function DienstPlanning() {
       <div style={{ padding:"14px 22px 0" }}>
         <h1 style={{ fontWeight:700, fontSize:17, letterSpacing:-0.2, margin:0, color:INK }}>Dienstplanning</h1>
         <p style={{ color:MUTE, fontSize:12.5, marginTop:2, marginBottom:0 }}>
-          Weekdienst automatisch (CP-SAT) · weekenddienst handmatig · gescheiden saldi
+          Weekdienst automatisch (CP-SAT) · weekenddienst automatisch of handmatig · gescheiden saldi
         </p>
       </div>
 
@@ -448,9 +496,15 @@ export default function DienstPlanning() {
             <div style={{ display:"flex", alignItems:"center", gap:8 }}>
               <Hand size={16} color="#7c3aed"/>
               <h2 style={{ color:INK, fontWeight:700, fontSize:15, margin:0 }}>Weekenddienst</h2>
-              <span style={{ color:MUTE, fontSize:11.5 }}>sleep een naam naar een dag</span>
+              <span style={{ color:MUTE, fontSize:11.5 }}>automatisch (CP-SAT) of sleep een naam naar een dag</span>
             </div>
-            <div style={{ display:"flex", gap:8 }}>
+            <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
+              <button onClick={generateWeekend} disabled={weStatus?.state === "busy"}
+                style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:6, padding:"6px 12px",
+                         border:"none", background:BRAND, color:"#fff", fontSize:12, fontWeight:600,
+                         cursor: weStatus?.state === "busy" ? "wait" : "pointer", opacity: weStatus?.state === "busy" ? .6 : 1 }}>
+                {weStatus?.state === "busy" ? <Loader2 size={13}/> : <Play size={13}/>} Genereer weekenddienst
+              </button>
               <button onClick={() => setShowImport(true)}
                 style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:6, padding:"6px 10px",
                          border:`1px solid ${LINE}`, color:"#0891b2", fontSize:12, fontWeight:600, background:"#fff", cursor:"pointer" }}>
@@ -463,6 +517,13 @@ export default function DienstPlanning() {
               </button>
             </div>
           </div>
+          {weStatus && (
+            <div style={{ display:"flex", alignItems:"center", gap:6, fontSize:12, margin:"-4px 0 10px",
+                          color: weStatus.state==="err" ? "#dc2626" : weStatus.state==="ok" ? "#16a34a" : MUTE }}>
+              {weStatus.state==="err" ? <AlertCircle size={13}/> : weStatus.state==="ok" ? <CheckCircle2 size={13}/> : <Loader2 size={13}/>}
+              {weStatus.msg}
+            </div>
+          )}
           {showImport && <WeekendImport onClose={() => setShowImport(false)}/>}
 
           <div style={{ display:"grid", gap:14, gridTemplateColumns:"180px minmax(0,1fr)" }}>
