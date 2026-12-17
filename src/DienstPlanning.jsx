@@ -14,7 +14,7 @@ import { Bot, Hand, Upload, Scale, RotateCcw, X, Play, Loader2, AlertCircle, Che
 import { useApp, ACTIVITY_COLORS, ACT_WEEKDAY, ACT_WEEKEND } from "./AppContext";
 
 import WeekendImport from "./WeekendImport";
-import { exportDienstenExcel } from "./dienstExport";
+import { exportDienstenExcel, exportWeekendSelectieExcel } from "./dienstExport";
 import C from "./tokens";
 const BRAND=C.brand, BRAND_DK=C.brandDk, INK=C.ink, MUTE=C.mute, LINE=C.line, PANEL=C.panel;
 const WD = ["ma","di","wo","do","vr"];
@@ -117,6 +117,7 @@ export default function DienstPlanning() {
   const [dragId, setDragId] = useState(null);
   const [showImport, setShowImport] = useState(false);
   const [xlsRange, setXlsRange] = useState("view");   // view | year
+  const [xlsScope, setXlsScope] = useState("all");    // all | dienstartsen
   const [xlsBusy, setXlsBusy]   = useState(false);
   const [solveStatus, setSolveStatus] = useState(null); // {state, msg}
   const [weStatus, setWeStatus]       = useState(null); // weekend-solver {state, msg}
@@ -140,8 +141,22 @@ export default function DienstPlanning() {
       }
     }
     const last = addDays(starts[starts.length - 1], 6);
+    const period = xlsRange === "year"
+      ? `${yr}`
+      : `week ${isoWeek(starts[0])} t/m ${isoWeek(starts[starts.length - 1])} (${fmt(starts[0])} – ${fmt(last)})`;
+    const filePeriod = xlsRange === "year" ? yr : `${starts[0]} tm ${last}`;
     setXlsBusy(true);
     try {
+      if (xlsScope === "dienstartsen") {
+        const doctors = staff.filter(s => s.group === "Dienst-artsen");
+        if (!doctors.length) { alert("Er staan geen medewerkers in de groep Dienst-artsen."); return; }
+        await exportWeekendSelectieExcel({
+          weekStarts: starts, dienstWeekend, doctors,
+          title: `Weekenddiensten dienst-artsen ${period}`,
+          fileName: `Weekenddiensten dienst-artsen ${filePeriod}.xlsx`,
+        });
+        return;
+      }
       await exportDienstenExcel({
         weekStarts: starts, dienstWeekday, dienstWeekend, staff,
         title: xlsRange === "year"
@@ -320,11 +335,38 @@ export default function DienstPlanning() {
   return (
     <div style={{ background:PANEL, minHeight:"100%", fontFamily:"ui-sans-serif, system-ui, sans-serif" }}>
       {/* header */}
-      <div style={{ padding:"14px 22px 0" }}>
-        <h1 style={{ fontWeight:700, fontSize:17, letterSpacing:-0.2, margin:0, color:INK }}>Dienstplanning</h1>
-        <p style={{ color:MUTE, fontSize:12.5, marginTop:2, marginBottom:0 }}>
-          Weekdienst automatisch (CP-SAT) · weekenddienst automatisch of handmatig · gescheiden saldi
-        </p>
+      <div style={{ padding:"14px 22px 0", display:"flex", alignItems:"flex-start", gap:12, flexWrap:"wrap" }}>
+        <div>
+          <h1 style={{ fontWeight:700, fontSize:17, letterSpacing:-0.2, margin:0, color:INK }}>Dienstplanning</h1>
+          <p style={{ color:MUTE, fontSize:12.5, marginTop:2, marginBottom:0 }}>
+            Weekdienst automatisch (CP-SAT) · weekenddienst automatisch of handmatig · gescheiden saldi
+          </p>
+        </div>
+        <div style={{ marginLeft:"auto", display:"inline-flex", alignItems:"center", gap:6, flexWrap:"wrap" }}>
+          <select value={xlsScope} onChange={e => setXlsScope(e.target.value)} title="Welke diensten naar Excel"
+            style={{ borderRadius:6, padding:"5px 6px", border:`1px solid ${LINE}`, fontSize:12.5, color:INK, background:"#fff" }}>
+            <option value="all">alle diensten</option>
+            <option value="dienstartsen">weekend · dienst-artsen</option>
+          </select>
+          <select value={xlsRange} onChange={e => setXlsRange(e.target.value)} title="Welke periode naar Excel"
+            style={{ borderRadius:6, padding:"5px 6px", border:`1px solid ${LINE}`, fontSize:12.5, color:INK, background:"#fff" }}>
+            <option value="view">weken in beeld</option>
+            <option value="year">heel {startWeek.slice(0,4)}</option>
+          </select>
+          <button onClick={exportExcel} disabled={xlsBusy} title="Week- en weekenddiensten exporteren naar Excel"
+            style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:6, padding:"6px 12px",
+                     border:`1px solid ${LINE}`, background:"#fff", color:"#15803d", fontSize:12.5, fontWeight:600,
+                     cursor: xlsBusy ? "wait" : "pointer", opacity: xlsBusy ? .6 : 1 }}>
+            {xlsBusy ? <Loader2 size={13}/> : <FileSpreadsheet size={13}/>} Excel
+          </button>
+        <button
+          onClick={() => exportICS(weekStarts, dienstWeekday, dienstWeekend, nameById)} title="Diensten exporteren als agenda-bestand (.ics)"
+          style={{ display:"inline-flex", alignItems:"center", gap:6,
+                   borderRadius:6, padding:"6px 12px", border:`1px solid ${LINE}`,
+                   background:"#fff", color:MUTE, fontSize:12.5, fontWeight:600, cursor:"pointer" }}>
+          <Download size={13}/> ICS
+        </button>
+        </div>
       </div>
 
       {/* periode-kiezer */}
@@ -351,26 +393,6 @@ export default function DienstPlanning() {
           <input type="number" min={1} max={26} value={weeks}
             onChange={e=>setWeeks(Math.min(26, Math.max(1, +e.target.value || 1)))}
             style={{ width:60, borderRadius:6, border:`1px solid ${LINE}`, padding:"6px 8px", fontSize:13 }}/>
-        </div>
-        <div style={{ marginLeft:"auto", display:"inline-flex", alignItems:"center", gap:6 }}>
-          <select value={xlsRange} onChange={e => setXlsRange(e.target.value)} title="Welke periode naar Excel"
-            style={{ borderRadius:6, padding:"5px 6px", border:`1px solid ${LINE}`, fontSize:12.5, color:INK, background:"#fff" }}>
-            <option value="view">weken in beeld</option>
-            <option value="year">heel {startWeek.slice(0,4)}</option>
-          </select>
-          <button onClick={exportExcel} disabled={xlsBusy} title="Week- en weekenddiensten exporteren naar Excel"
-            style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:6, padding:"6px 12px",
-                     border:`1px solid ${LINE}`, background:"#fff", color:"#15803d", fontSize:12.5, fontWeight:600,
-                     cursor: xlsBusy ? "wait" : "pointer", opacity: xlsBusy ? .6 : 1 }}>
-            {xlsBusy ? <Loader2 size={13}/> : <FileSpreadsheet size={13}/>} Excel
-          </button>
-        <button
-          onClick={() => exportICS(weekStarts, dienstWeekday, dienstWeekend, nameById)} title="Diensten exporteren als agenda-bestand (.ics)"
-          style={{ display:"inline-flex", alignItems:"center", gap:6,
-                   borderRadius:6, padding:"6px 12px", border:`1px solid ${LINE}`,
-                   background:"#fff", color:MUTE, fontSize:12.5, fontWeight:600, cursor:"pointer" }}>
-          <Download size={13}/> ICS
-        </button>
         </div>
       </div>
 
